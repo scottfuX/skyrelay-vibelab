@@ -1,0 +1,26 @@
+app:
+  name: 云海哨塔
+  slogan: 双手托起云海战场，调遣飞行小队占领哨塔
+  description: 【PICO Space Program 参赛作品】《云海哨塔》是一款全沉浸 VR 沙盘策略游戏。你漂浮在云海之上，用双手移动、旋转和缩放战场，点选蓝色哨塔并向中立或敌方哨塔派遣飞行小队。哨塔会持续生产单位，占领守卫塔、工厂和晶能信标可以改变战局；航线相遇还会爆发空中遭遇战。当前版本包含七岛自由战与三个挑战关卡，支持暂停、重开、选关和双手沙盘操作。
+  tags: [vibelab_server_vibe_app_tag_strategy]
+  category: game
+  icon: assets/icon.jpg
+  landscape: assets/landscape.jpg
+  detail_images:
+    - assets/detail-1.jpg
+    - assets/detail-2.jpg
+  videos:
+    - file: assets/demo.mp4
+      cover: assets/demo-cover.jpg
+version:
+  name: 0.1.0
+  notes: 首个 PICO Space Program 参赛垂直切片。包含七岛自由战、三个挑战关卡、双手沙盘操作、飞行小队遭遇战、暂停/重开/选关流程，以及本地 IL2CPP 预编译构建。
+  review_notes: 审核说明：进入应用后位于云海沙盘前。使用手柄扳机点选蓝色哨塔，再点目标哨塔派遣兵力；双手握持可移动、旋转、缩放沙盘。底部按钮支持选关、暂停、重开、下一关。建议体验“七岛自由战”约 5 分钟。无需网络、账号或额外权限。
+build:
+  repo_url: https://github.com/scottfuX/skyrelay-vibelab
+  repo_visibility: public
+  tech_stack: unity
+  ai_tool: Devin
+  ai_model: SWE-2.1
+  features: [controller_support]
+  teammates: []

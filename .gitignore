@@ -1,0 +1,12 @@
+/build/
+/.gradle/
+/.cxx/
+/launcher/build/
+/launcher/.cxx/
+/unityLibrary/build/
+/unityLibrary/.cxx/
+/unityLibrary/symbols/
+/local.properties
+*.apk
+*_BurstDebugInformation_DoNotShip/
+.vibelab/
