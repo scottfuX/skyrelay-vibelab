@@ -12,7 +12,7 @@ test('Four Winds: the AI intercepts on the same terms; only survivors reach the 
   const stopped=g.flights.map(f=>f.progress)
   g.tick(.4)
   assert.deepEqual(g.flights.map(f=>f.progress),stopped)
-  assert.deepEqual(g.flights.map(f=>f.units),[7,5])
+  assert.deepEqual(g.flights.map(f=>f.units),[8,6])
   g.tick(.6)
   assert.equal(g.clashes.length,0)
   assert.equal(g.flights.length,1)
@@ -27,7 +27,7 @@ function cross({height=0,delay=0,team=2}={}) {
   const g=new Match(3)
   g.aiTime=60
   g.field.islands[1].y=g.field.islands[2].y=height
-  Object.assign(g.towers[1],{owner:team,units:14})
+  Object.assign(g.towers[1],{owner:team,units:g.towers[0].units})
   g.send(0,3)
   g.tick(delay)
   g.send(1,2,team)
@@ -80,7 +80,7 @@ test('an allied second wave can join an existing encounter without restarting it
   assert.equal(g.flights.filter(f=>f.clash===at).length,3)
   g.tick(at.until-g.time)
   assert.equal(g.clashes.length,0)
-  assert.deepEqual(g.flights.map(f=>[f.side,f.units,f.to]),[[1,2,3]])
+  assert.deepEqual(g.flights.map(f=>[f.side,f.units,f.to]),[[1,3,3]])
   assert.equal(g.events.filter(e=>e.type==='breakout').length,1)
 })
 

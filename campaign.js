@@ -265,8 +265,11 @@ export function hint(game,selected,hover,paused,notice,xr=false,casting=false) {
     return [`还剩 ${left} 座`,'占领全部据点 · 可选友塔增援']
   }
   const kinds=game.obstacles.map(o=>o.kind)
-  const intro=kinds.includes('trap')?'每颗荆雷消耗 1 人，触发后消失':
-    kinds.includes('wall')?'木墙消耗同等兵力，木箱不能穿越':
+  const intro=game.towers.some(t=>t.elevation>0)?'先占瀑布高台，越峰直达对面高台':
+    kinds.includes('ridge')?'山峰阻挡直飞，先占侧翼岛中转':
+    kinds.includes('trap')?'每颗荆雷消耗 1 人，触发后消失':
+    level===15?lessons.factory:
+    kinds.includes('wall')?'木墙消耗同等兵力，打通后可重复通行':
     kinds.includes('crate')?'木箱阻断直线，先占相邻岛中转':
     level===1?'派兵抵达后，金条走满才换旗':
     level===2?'选友塔增援，10 / 20 人提升增兵速度':

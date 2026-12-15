@@ -151,12 +151,14 @@ export function makeBoard(parent,game,parts,overrides) {
   const villages=towns(root,game,towers,parts)
   const battles=battleArt(root,game,towers,text)
   const fog=game.trial?veil(root,game,towers):null
-  const magic=game.trial?wonders(root,game,towers):null
+  const magic=game.trial || game.towers.some(t=>t.elevation>0)?wonders(root,game,towers):null
   const peaks=game.obstacles.filter(o=>o.kind==='ridge').map(item=>{
     const model=parts.Peak.clone()
     const base=item.summit===undefined?0:-1
+    // Only the giant trials use full-height peaks to hide targets from the starting pose.
+    const top=item.summit??(game.trial?3.58:1.5)
     model.position.copy(point(item,base))
-    model.scale.set(scale*1.78,item.summit===undefined?1:(item.summit-base)/3.58,scale*1.78)
+    model.scale.set(scale*1.78,(top-base)/3.58,scale*1.78)
     model.userData.id='ridge'
     locations.set(item,model.position)
     root.add(model)

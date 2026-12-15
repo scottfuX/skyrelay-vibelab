@@ -9,10 +9,12 @@ test('all campaign maps have an opening order and every tower is reachable by re
     const g=new Match(number)
     const reachable=new Set(g.towers.flatMap((t,i)=>t.owner===1?[i]:[]))
     const hazards=new Set()
+    const blocks=new Set()
     assert.ok([...reachable].some(i=>g.towers[i].units>=2 && g.routes[i].some((r,j)=>j!==i&&!r.blocked)))
     for(const i of reachable) {
       for(const [j,path] of g.routes[i].entries()) {
-        if(!path.blocked) {
+        if(path.blocked) blocks.add(path.blocked)
+        else {
           reachable.add(j)
           for(const hit of path.hits) hazards.add(hit.object)
         }
@@ -21,15 +23,30 @@ test('all campaign maps have an opening order and every tower is reachable by re
     }
     assert.equal(reachable.size,g.towers.length,`level ${number}`)
     assert.equal(hazards.size,g.obstacles.filter(o=>o.hp).length,`unused hazard on level ${number}`)
+    for(const o of g.obstacles) {
+      if(!o.hp && o.summit===undefined) assert.ok(blocks.has(o),`unused ${o.kind} on level ${number}`)
+    }
+  }
+})
+
+test('the waterfall shortcuts depend on holding high ground, not just a clear screen',()=>{
+  for(const level of [11,19,22]) {
+    const g=new Match(level)
+    const from=g.towers.findIndex(t=>t.elevation>0 && !t.owner)
+    const to=g.towers.findIndex(t=>t.elevation>0 && t.owner>1)
+    assert.ok(g.preview(from,to).overpass,`no high route on level ${level}`)
+    g.towers[from].elevation=0
+    g.updateRoutes()
+    assert.equal(g.preview(from,to).blocked?.kind,'ridge')
   }
 })
 
 test('one order sends only half and the source grows even during travel',()=>{
   const g=new Match(1)
   assert.equal(g.send(0,1),true)
-  assert.equal(g.towers[0].units,8)
+  assert.equal(g.towers[0].units,10)
   g.tick(1)
-  assert.equal(g.towers[0].units,9)
+  assert.equal(g.towers[0].units,11)
   assert.equal(g.flights.length,1)
   g.tick(3)
   assert.equal(g.state,'playing')
@@ -37,7 +54,7 @@ test('one order sends only half and the source grows even during travel',()=>{
   assert.ok(g.towers[1].siege>g.time)
   g.tick(1)
   assert.equal(g.state,'won')
-  assert.equal(g.towers[1].units,2)
+  assert.equal(g.towers[1].units,3)
   assert.equal(g.flights.length,0)
 })
 
@@ -52,14 +69,14 @@ test('a blocked route cannot start a game or spend units; walls absorb units at 
   assert.equal(g.state,'ready')
   assert.equal(g.towers[source].dispatches,2)
   assert.equal(g.towers[source].recharge,0)
-  assert.equal(g.preview(source,to).lost,5)
+  assert.equal(g.preview(source,to).lost,4)
   assert.equal(g.send(source,to),true)
-  assert.equal(wall.hp,5)
+  assert.equal(wall.hp,4)
   g.tick(1.4)
   assert.equal(wall.hp,0)
-  assert.equal(g.flights[0].units,1)
+  assert.equal(g.flights[0].units,6)
   assert.equal(g.preview(source,to).lost,0)
-  assert.equal(new Match(17).obstacles.find(o=>o.kind==='wall').hp,5)
+  assert.equal(new Match(17).obstacles.find(o=>o.kind==='wall').hp,4)
 })
 
 test('two groups on one route do not pay twice for a cleared trap',()=>{
@@ -90,11 +107,11 @@ test('factory bonus applies only to surviving attackers, never to reinforcements
   const before=g.towers[to].units
   const {sent,lost,result}=g.preview(from,to)
   assert.equal(lost,0)
-  assert.equal(sent,8)
+  assert.equal(sent,10)
   g.send(from,to)
   g.tick(g.flights[0].duration)
   g.tick(combat.siege)
-  assert.equal(g.towers[to].units,sent+1-before)
+  assert.equal(g.towers[to].units,sent+2-before)
   assert.equal(result.units,g.towers[to].units)
   assert.equal(g.towers[to].owner,1)
   const next=g.preview(from,to)
@@ -104,7 +121,7 @@ test('factory bonus applies only to surviving attackers, never to reinforcements
 
 test('a tie leaves the flag standing, a subsequent arrival can capture the empty shield tower',()=>{
   const g=new Match(1)
-  g.towers[0].units=10
+  g.towers[0].units=12
   g.send(0,1)
   g.tick(5)
   assert.equal(g.towers[1].units,0)
@@ -130,7 +147,7 @@ test('a failed push permanently weakens a wall, without spawning another wave',(
   assert.equal(g.orders,1)
   assert.equal(g.towers[from].dispatches,1)
   assert.equal(target.units,defenders)
-  assert.equal(g.preview(from,to).lost,2)
+  assert.equal(g.preview(from,to).lost,1)
   assert.equal(g.events.filter(e=>e.type==='wall').length,1)
 })
 

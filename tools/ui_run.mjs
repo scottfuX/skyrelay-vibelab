@@ -45,14 +45,14 @@ async function viewport(width,height,touch) {
   })
   assert.ok(visible,`Continue not visible in ${width}x${height}`)
   await button('#continue')
-  // The two islands on level 1 are centred on the horizontal/vertical axis.
+  // The opening route runs slightly uphill and turns with the portrait camera.
   const input=touch?page.touchscreen:page.mouse
   const tap=(x,y)=>touch?input.tap(x,y):input.click(x,y)
-  const first=touch?[width*.5,height*.64]:[width*.27,height*.48]
-  const second=touch?[width*.5,height*.37]:[width*.73,height*.48]
+  const first=touch?[width*.55,height*.64]:[width*.28,height*.51]
+  const second=touch?[width*.45,height*.36]:[width*.72,height*.43]
   async function play() {
     await tap(...first)
-    await page.waitForFunction(()=>document.querySelector('footer strong').textContent.includes('7'))
+    await page.waitForFunction(()=>document.querySelector('footer strong').textContent==='派出 9 人')
     await tap(...second)
     await page.waitForSelector('#report[data-mode="won"]:visible')
     assert.equal(await page.locator('#orders').textContent(),'派兵 1 次')
@@ -67,7 +67,7 @@ async function viewport(width,height,touch) {
   await open()
   assert.equal(new URL(page.url()).searchParams.get('level'),'2')
   await button('#map')
-  assert.equal(await page.locator('#dust').textContent(),'15')
+  assert.equal(await page.locator('#dust').textContent(),'10')
   assert.equal(await page.locator('#cleared').textContent(),'1')
   assert.equal(await page.locator('#sound').textContent(),'音效：关')
   await button('[data-level="22"]')

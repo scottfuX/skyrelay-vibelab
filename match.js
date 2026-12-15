@@ -37,11 +37,8 @@ export class Match {
     const map=this.trial?trials[this.trial-1]:level?levels[level-1]:free
     this.reward=map.reward??0
     this.obstacles=map.obstacles.map(o=>({...o,hidden:o.gate!==undefined}))
-    // The supplied layouts assume continuous production. A one-shot opening needs a reserve.
-    const reserve=level===11?22:level===15?16:12
     this.towers=map.towers.map(t=>({...t,growth:0,hidden:t.gate!==undefined,
-      dispatches:dispatch.limit,recharge:0,siege:0,
-      units:level && t.owner===1 ? Math.max(reserve,t.units) : t.units
+      dispatches:dispatch.limit,recharge:0,siege:0
     }))
     this.lanterns=this.towers.filter(t=>t.kind==='lantern')
     this.field=battlefield(this)
