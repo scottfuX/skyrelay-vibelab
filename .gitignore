@@ -27,3 +27,7 @@
 /unityLibrary/xrmanifest.androidlib/.cxx/
 /unityLibrary/xrmanifest.androidlib/.gradle/
 /unityLibrary/xrmanifest.androidlib/build/
+
+# Local PICO environment and Vibe Lab upload files
+/.pico-env.json
+/assets/
