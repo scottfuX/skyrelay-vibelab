@@ -17,20 +17,9 @@ namespace Skyrelay
         public string Action = "";
     }
 
-    public sealed class BillboardText : MonoBehaviour
-    {
-        void LateUpdate()
-        {
-            Camera camera = Camera.main;
-            if (camera == null) return;
-            transform.rotation = camera.transform.rotation;
-        }
-    }
-
     public static class Visuals
     {
         static Mesh coneMesh;
-        static Mesh octahedronMesh;
         static Shader litShader;
         static Shader lineShader;
 
@@ -128,42 +117,6 @@ namespace Skyrelay
             }
         }
 
-        public static Mesh OctahedronMesh
-        {
-            get
-            {
-                if (octahedronMesh != null) return octahedronMesh;
-                Vector3 top = new Vector3(0f, 0.5f, 0f);
-                Vector3 bottom = new Vector3(0f, -0.5f, 0f);
-                Vector3[] ring =
-                {
-                    new Vector3(0.5f, 0f, 0f),
-                    new Vector3(0f, 0f, 0.5f),
-                    new Vector3(-0.5f, 0f, 0f),
-                    new Vector3(0f, 0f, -0.5f)
-                };
-                Vector3[] vertices = new Vector3[6];
-                vertices[0] = top;
-                vertices[1] = bottom;
-                for (int i = 0; i < 4; i++) vertices[2 + i] = ring[i];
-                int[] triangles =
-                {
-                    0, 3, 2,
-                    0, 4, 3,
-                    0, 5, 4,
-                    0, 2, 5,
-                    1, 2, 3,
-                    1, 3, 4,
-                    1, 4, 5,
-                    1, 5, 2
-                };
-                octahedronMesh = new Mesh { vertices = vertices, triangles = triangles };
-                octahedronMesh.RecalculateNormals();
-                octahedronMesh.RecalculateBounds();
-                return octahedronMesh;
-            }
-        }
-
         public static GameObject MeshObject(string name, Mesh mesh, Transform parent, Vector3 position, Vector3 scale, Material material)
         {
             GameObject item = new GameObject(name);
@@ -177,47 +130,13 @@ namespace Skyrelay
             return item;
         }
 
-        public static TextMesh Text(string name, Transform parent, Vector3 position, string value, Color color, float characterSize)
-        {
-            GameObject item = new GameObject(name);
-            item.transform.SetParent(parent, false);
-            item.transform.localPosition = position;
-            TextMesh text = item.AddComponent<TextMesh>();
-            Font font = null;
-            try
-            {
-                font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                if (font == null) font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            }
-            catch
-            {
-                font = null;
-            }
-            if (font != null)
-            {
-                text.font = font;
-                MeshRenderer meshRenderer = item.GetComponent<MeshRenderer>();
-                if (meshRenderer != null) meshRenderer.sharedMaterial = font.material;
-            }
-            text.text = value;
-            text.anchor = TextAnchor.MiddleCenter;
-            text.alignment = TextAlignment.Center;
-            text.fontSize = 72;
-            text.characterSize = characterSize;
-            text.color = color;
-            item.AddComponent<BillboardText>();
-            return text;
-        }
-
-        public static LineRenderer Line(string name, Transform parent, Color color, float width, bool worldSpace)
+        public static LineRenderer Line(string name, Transform parent, Material material, float width, bool worldSpace)
         {
             GameObject item = new GameObject(name);
             item.transform.SetParent(parent, false);
             LineRenderer line = item.AddComponent<LineRenderer>();
             line.useWorldSpace = worldSpace;
-            line.material = Unlit(color);
-            line.startColor = color;
-            line.endColor = color;
+            line.sharedMaterial = material;
             line.startWidth = width;
             line.endWidth = width;
             line.positionCount = 0;
@@ -226,16 +145,5 @@ namespace Skyrelay
             return line;
         }
 
-        public static void SetLineArc(LineRenderer line, Vector3 a, Vector3 b, float lift, int segments)
-        {
-            line.positionCount = segments + 1;
-            for (int i = 0; i <= segments; i++)
-            {
-                float t = i / (float)segments;
-                Vector3 position = Vector3.LerpUnclamped(a, b, t);
-                position.y += Mathf.Sin(t * Mathf.PI) * lift;
-                line.SetPosition(i, position);
-            }
-        }
     }
 }

@@ -45,10 +45,15 @@ namespace Skyrelay
         readonly Material whaleSkin,water;
         readonly Material[] skies = new Material[6];
         readonly Transform sky, whale;
-        static readonly string[] factions = {"", "Blue", "Red", "Amber", "Jade"};
-        public Voyage(Transform parent)
+        public static readonly Color[] Factions = {
+            new Color(.19f,.46f,.5f), new Color(.09f,.45f,.82f), new Color(.83f,.24f,.2f),
+            new Color(.88f,.48f,.09f), new Color(.035f,.56f,.43f)
+        };
+        readonly MaterialPropertyBlock dye = new MaterialPropertyBlock();
+
+        void LoadPack(string pack)
         {
-            using var reader = new BinaryReader(new MemoryStream(Resources.Load<TextAsset>("Isles").bytes));
+            using var reader = new BinaryReader(new MemoryStream(Resources.Load<TextAsset>(pack).bytes));
             while (reader.BaseStream.Position < reader.BaseStream.Length)
             {
                 string name = reader.ReadString();
@@ -68,6 +73,12 @@ namespace Skyrelay
                 mesh.UploadMeshData(true);
                 meshes.Add(name,mesh);
             }
+        }
+
+        public Voyage(Transform parent)
+        {
+            LoadPack("Isles");
+            LoadPack("Regalia");
             sky=new GameObject("Cloud sea").transform;
             sky.SetParent(parent,false);
             for(int i=0;i<6;i++)
@@ -97,12 +108,16 @@ namespace Skyrelay
                 skies[i].mainTexture=tex;
             }
             whale.gameObject.SetActive(harbor);
-            enamel.SetVector("_Sun",region>=3?new Vector4(.83f,.45f,.33f):new Vector4(.85f,.77f,.64f));
-            enamel.SetVector("_Fill",region==4?new Vector4(.28f,.46f,.84f):new Vector4(.46f,.55f,.63f));
+            enamel.SetVector("_Sun",region>=3?new Vector4(.85f,.54f,.35f):new Vector4(.88f,.76f,.62f));
+            enamel.SetVector("_Fill",region==4?new Vector4(.26f,.42f,.7f):new Vector4(.38f,.48f,.59f));
+            Color haze = region == 4 ? new Color(.84f,.87f,.94f) : new Color(.88f,.92f,.98f);
+            foreach (var face in skies) face.color = haze;
         }
         public void Draw(Camera camera,float time)
         {
             sky.position=camera.transform.position;
+            enamel.SetFloat("_Breeze", time);
+            whaleSkin.SetFloat("_Breeze", time);
             sky.rotation=Quaternion.Euler(UnityEngine.XR.XRSettings.isDeviceActive?0:13,0,0);
             float a=time*.063f-.21f;
             whale.localPosition=new Vector3(Mathf.Sin(a)*7,-1.34f+.13f*Mathf.Sin(2*a),Mathf.Cos(a)*7);
@@ -119,6 +134,13 @@ namespace Skyrelay
             obj.AddComponent<MeshRenderer>().sharedMaterial=enamel;
             return obj.transform;
         }
+        public void Dye(Transform item, int owner, bool flutter = false)
+        {
+            dye.SetVector("_Dye", Factions[owner].linear);
+            dye.SetFloat("_Flutter", flutter ? 1 : 0);
+            item.GetComponent<Renderer>().SetPropertyBlock(dye);
+        }
+
         public Transform Settlement(Transform root,TowerState t)
         {
             float r=t.Radius;
@@ -126,12 +148,12 @@ namespace Skyrelay
             bool large=r>=1.35f;
             Part(large?"Island":"Islet",root,Vector3.zero,r/(large?1.47f:1.1f));
             bool fort=t.Kind==TowerKind.Tower && t.Owner>0;
-            string name=fort?factions[t.Owner]+"Fort":t.Kind==TowerKind.Tower?"Mill":
-                t.Kind==TowerKind.Beacon?"Sanctum":t.Kind.ToString();
-            var keep=Part(name,root,Vector3.up*.048f,r*(fort?.71f:.79f));
+            string name=fort?"Citadel":t.Kind==TowerKind.Tower?"Mill":
+                t.Kind==TowerKind.Beacon?"Orrery":t.Kind==TowerKind.Factory?"Foundry":"Bastion";
+            var keep=Part(name,root,Vector3.up*.048f,r*(fort?.69f:.8f));
             if(name=="Mill") Part("Sails",keep,new Vector3(0,1.044f,-.525f),1);
-            if(name=="Factory") Part("Gear",keep,new Vector3(0,.411f,-.521f),1);
-            if(name=="Sanctum") Part("Sunstone",keep,Vector3.up*1.36f,1);
+            if(name=="Foundry") Part("Flywheel",keep,new Vector3(0,.605f,-.47f),1);
+            if(name=="Orrery") Part("Polaris",keep,Vector3.up*1.17f,1);
             for(int i=0;i<(fort?4:1);i++)
             {
                 float angle=(i%2==0?1:-1)*(i<2?1.34f:2.27f);

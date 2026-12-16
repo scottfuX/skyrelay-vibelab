@@ -21,6 +21,8 @@ namespace Skyrelay
         Lost
     }
 
+    public enum ImpactKind { Contact, Aid, Capture }
+
     public sealed class TowerState
     {
         public int Index;
@@ -60,12 +62,25 @@ namespace Skyrelay
         public ClashState Clash;
     }
 
-    public sealed class MatchModel
+    public struct DispatchPreview
+    {
+        public int Sent, Arriving, Power, Routes, Blocked, Timely;
+        public float Duration;
+    }
+
+    public struct Front
+    {
+        public int Incoming, Friendly, Attack, EnemyWave, Support, OwnAttack;
+        public float FirstArrival, Deadline;
+    }
+
+    public sealed partial class MatchModel
     {
         public const int PlayerSide = 1;
         public const int DispatchLimit = 2;
         public const float DispatchSeconds = 5f;
-        public const float SiegeSeconds = 2.4f;
+        public const float SiegeSeconds = 4f;
+        public const float NeutralSeconds = 2.4f;
         public const float ClashSeconds = 0.9f;
         public const float ContactDistance = 0.65f;
 
@@ -76,6 +91,7 @@ namespace Skyrelay
         public MatchState State = MatchState.Ready;
         public float Time;
         public int Orders;
+        public event Action<Vector3, int, ImpactKind> Impact;
 
         readonly List<ClashState> clashes = new List<ClashState>();
         float aiTime;
@@ -86,14 +102,29 @@ namespace Skyrelay
         public static string MissionName(int mission) => Maps[mission].title;
         public readonly Chart Map;
         public readonly int[] Durability;
+        public readonly bool Conquest;
+        public readonly BattleGoal Goal;
+        public readonly Difficulty DifficultyLevel;
+        readonly int[] forecastHp;
+        readonly List<int> forecastUnits = new List<int>();
+        readonly List<(float time, int wave, int obstacle)> contacts = new List<(float, int, int)>();
+        readonly int[] attackBySide = new int[5];
+        readonly Front[] aiFronts;
+        readonly int[] weakest;
+        bool forecastDirty = true;
         public Chart.Route Path(int from,int to) => Map.routes[from*Towers.Count+to];
 
-        public MatchModel(int mission)
+        public MatchModel(int mission, Difficulty difficulty = Difficulty.Captain, bool tactical = true)
         {
             Mission = mission;
+            DifficultyLevel = difficulty;
             Map = Maps[mission];
             Title = Map.title;
             Durability = Map.obstacles.Select(o=>o.hp).ToArray();
+            forecastHp = new int[Durability.Length];
+            aiFronts = new Front[Map.towers.Length];
+            weakest = new int[Map.towers.Length];
+            Conquest = Map.towers.Any(t => t.owner > PlayerSide);
             aiTime = mission == 0 ? 3.8f : mission == 3 ? 1f : 6f;
             float[] radii = {1.47f,1.1f,1.1f,1.23f,1.1f,1.52f,1.47f};
             foreach(var site in Map.towers)
@@ -110,6 +141,7 @@ namespace Skyrelay
                     Units=site.units,MaxUnits=site.max,Tier=site.tier,Dispatches=DispatchLimit
                 });
             }
+            Goal = new BattleGoal(this, tactical);
         }
 
         public static int Rank(TowerState tower)
@@ -127,57 +159,180 @@ namespace Skyrelay
             return new Vector3(tower.Position.x, tower.Height, tower.Position.y);
         }
 
-        public Vector3 FlightPosition(FlightState flight, float progress)
+        public Vector3 FlightPosition(FlightState flight, float progress) => FlightPosition(flight.From, flight.To, progress);
+
+        public Vector3 FlightPosition(int from, int to, float progress)
         {
-            Vector3 a = GroundPosition(Towers[flight.From]);
-            Vector3 b = GroundPosition(Towers[flight.To]);
+            Vector3 a = GroundPosition(Towers[from]);
+            Vector3 b = GroundPosition(Towers[to]);
             Vector3 position = Vector3.LerpUnclamped(a, b, progress);
             float length=Vector3.Distance(a,b);
             position.y += (Mission==0?.5f:.32f) + Mathf.Sin(progress*Mathf.PI)*(Mission==0?1+.13f*length:.38f+.065f*length);
             return position;
         }
 
-        static int Strength(TowerState defender, FlightState flight)
+        static int Strength(TowerState defender, int units, bool factory)
         {
-            int bonus = flight.Factory ? flight.Units / 5 : 0;
+            int bonus = factory ? units / 5 : 0;
             int shield = defender.Kind == TowerKind.Guard && defender.Units > 0 ? 2 : 0;
-            return Math.Max(0, flight.Units + bonus - shield);
+            return Math.Max(0, units + bonus - shield);
         }
 
-        static void ResolveOutcome(TowerState defender, int incoming, int attacker, bool factory, out int owner, out int units)
+        float TravelTime(int from, int to)
         {
-            if (defender.Owner == attacker)
+            float length = Distance(Towers[from], Towers[to]);
+            return Mission == 0 ? length / 3f : 0.55f + length / 7.5f;
+        }
+
+        float Remaining(FlightState flight, float progress = 1f)
+        {
+            float delay = flight.Clash == null ? 0 : Mathf.Max(0, flight.Clash.Until - Time);
+            return delay + (progress - flight.Progress) * flight.Duration;
+        }
+
+        // Replay contacts in time order on scratch data. A wall hit by the first
+        // wave may be gone when a later wave arrives, even on a different route.
+        void Forecast(int sources = 0, int to = -1)
+        {
+            if (sources == 0 && !forecastDirty) return;
+            forecastDirty = sources != 0;
+            Durability.CopyTo(forecastHp, 0);
+            forecastUnits.Clear();
+            contacts.Clear();
+            for (int i = 0; i < Flights.Count; i++)
             {
-                owner = attacker;
-                units = defender.Units + incoming;
-                return;
+                var f = Flights[i];
+                int units = f.Units;
+                if (f.Clash != null)
+                    foreach (var rival in Flights)
+                        if (rival.Clash == f.Clash && rival.Side != f.Side) units = Math.Max(0, units - rival.Units);
+                forecastUnits.Add(units);
+                var hits = Path(f.From, f.To).hits;
+                for (int h = f.NextHit; h < hits.Length; h++)
+                    contacts.Add((Remaining(f, hits[h].at), i, hits[h].index));
             }
-            int power = incoming + (factory ? incoming / 5 : 0) - (defender.Kind == TowerKind.Guard && defender.Units > 0 ? 2 : 0);
-            power = Math.Max(0, power);
-            int left = defender.Units - power;
-            owner = left < 0 ? attacker : defender.Owner;
-            units = Math.Abs(left);
+            for (int from = 0; sources != 0; from++, sources >>= 1)
+            {
+                if ((sources & 1) == 0) continue;
+                int wave = forecastUnits.Count;
+                forecastUnits.Add(Towers[from].Units / 2);
+                float duration = TravelTime(from, to);
+                foreach (var hit in Path(from, to).hits) contacts.Add((duration * hit.at, wave, hit.index));
+            }
+            contacts.Sort();
+            foreach (var hit in contacts)
+            {
+                int loss = Math.Min(forecastUnits[hit.wave], forecastHp[hit.obstacle]);
+                forecastUnits[hit.wave] -= loss;
+                forecastHp[hit.obstacle] -= loss;
+            }
         }
 
-        public bool Preview(int from, int to, out int sent, out int resultUnits, out int resultOwner)
+        public bool Preview(int from, int to, out DispatchPreview preview)
         {
-            sent = 0;
-            resultUnits = 0;
-            resultOwner = 0;
+            preview = default;
             if (from < 0 || from >= Towers.Count || to < 0 || to >= Towers.Count || from == to) return false;
-            TowerState a = Towers[from];
-            var path=Path(from,to);
-            if(path.blocked) return false;
-            sent = Math.Max(0,a.Units/2-path.hits.Sum(h=>Durability[h.index]));
-            ResolveOutcome(Towers[to], sent, a.Owner, a.Kind == TowerKind.Factory, out resultOwner, out resultUnits);
-            return true;
+            var path = Path(from, to);
+            if (path.blocked) return false;
+            preview = PreviewGroup(1 << from, to, Towers[from].Owner);
+            return preview.Routes != 0;
+        }
+
+        // A bit per tower makes duplicates impossible. Forecast and launch in the
+        // same order, paying shared hazards once but guard and workshop per wave.
+        public int Eligible(int sources, int side)
+        {
+            int result = 0;
+            for (int i = 0; i < Towers.Count; i++)
+                if ((sources & (1 << i)) != 0 && CanDispatch(i, side)) result |= 1 << i;
+            return result;
+        }
+
+        public DispatchPreview PreviewGroup(int sources, int to, int side, float deadline = float.PositiveInfinity,
+            DispatchPreview[] routes = null)
+        {
+            DispatchPreview result = default;
+            if (routes != null) Array.Clear(routes, 0, routes.Length);
+            if (to < 0 || to >= Towers.Count) return result;
+            int valid = Eligible(sources, side) & ~(1 << to);
+            bool hazards = false;
+            for (int i = 0; i < Towers.Count; i++)
+            {
+                if ((valid & (1 << i)) == 0) continue;
+                if (Path(i, to).blocked)
+                {
+                    valid &= ~(1 << i);
+                    result.Blocked++;
+                }
+                else hazards |= Path(i, to).hits.Length > 0;
+            }
+            if (hazards) Forecast(valid, to);
+            for (int i = 0; i < Towers.Count; i++)
+            {
+                if ((valid & (1 << i)) == 0) continue;
+                int sent = Towers[i].Units / 2;
+                int arriving = hazards ? forecastUnits[Flights.Count + result.Routes] : sent;
+                float duration = TravelTime(i, to);
+                int power = Towers[to].Owner == side ? arriving : Strength(Towers[to], arriving, Towers[i].Kind == TowerKind.Factory);
+                if (routes != null)
+                    routes[i] = new DispatchPreview { Sent = sent, Arriving = arriving, Power = power, Duration = duration };
+                result.Routes++;
+                result.Sent += sent;
+                result.Arriving += arriving;
+                result.Power += power;
+                if (duration <= deadline) result.Timely += arriving;
+                if (arriving > 0) result.Duration = Mathf.Max(result.Duration, duration);
+            }
+            return result;
+        }
+
+        public int SendGroup(int sources, int to, int side)
+        {
+            int sent = 0;
+            for (int i = 0; i < Towers.Count; i++)
+                if ((sources & (1 << i)) != 0 && Send(i, to, side)) sent++;
+            return sent;
+        }
+
+        public Front ReadFront(int index, int side = PlayerSide)
+        {
+            var target = Towers[index];
+            var front = new Front { FirstArrival = float.PositiveInfinity, Deadline = target.SiegeUntil - Time };
+            Forecast();
+            Array.Clear(attackBySide, 0, attackBySide.Length);
+            for (int i = 0; i < Flights.Count; i++)
+            {
+                var f = Flights[i];
+                if (f.To != index || forecastUnits[i] == 0) continue;
+                if (f.Side == side && !f.Arrived) front.Friendly += forecastUnits[i];
+                if (f.Side == target.Owner)
+                {
+                    front.Support += forecastUnits[i];
+                    continue;
+                }
+                if (f.Arrived)
+                {
+                    attackBySide[f.Side] += Strength(target, f.Units, f.Factory);
+                    front.Attack = Math.Max(front.Attack, attackBySide[f.Side]);
+                    if (f.Side == side) front.OwnAttack = attackBySide[f.Side];
+                }
+                else
+                {
+                    front.Incoming += forecastUnits[i];
+                    if (f.Side != side) front.EnemyWave += forecastUnits[i];
+                    front.FirstArrival = Mathf.Min(front.FirstArrival, Remaining(f));
+                }
+            }
+            if (target.SiegeUntil == 0)
+                front.Deadline = front.FirstArrival + (target.Owner == 0 ? NeutralSeconds : SiegeSeconds);
+            return front;
         }
 
         public bool CanDispatch(int index, int side)
         {
             if (index < 0 || index >= Towers.Count) return false;
             TowerState tower = Towers[index];
-            return tower.Owner == side && tower.Units >= 2 && tower.Dispatches > 0;
+            return side > 0 && tower.Owner == side && tower.Units >= 2 && tower.Dispatches > 0;
         }
 
         public bool Send(int from, int to, int side)
@@ -186,25 +341,28 @@ namespace Skyrelay
             if (from == to || from < 0 || from >= Towers.Count || to < 0 || to >= Towers.Count) return false;
             TowerState tower = Towers[from];
             if (Path(from,to).blocked || !CanDispatch(from, side)) return false;
+            bool opening = State == MatchState.Ready;
             State = MatchState.Playing;
             if (side == PlayerSide) Orders++;
             if (tower.Dispatches == DispatchLimit) tower.Recharge = DispatchSeconds;
             tower.Dispatches--;
             int units = tower.Units / 2;
             tower.Units -= units;
-            float length = Distance(tower, Towers[to]);
             FlightState flight = new FlightState
             {
                 From = from,
                 To = to,
                 Side = side,
                 Units = units,
-                Duration = Mission == 0 ? length / 3f : 0.55f + length / 7.5f,
+                Duration = TravelTime(from, to),
                 Factory = tower.Kind == TowerKind.Factory,
                 Position = GroundPosition(tower)
             };
             flight.Position = FlightPosition(flight, 0f);
             Flights.Add(flight);
+            ObserveRelief(flight);
+            forecastDirty = true;
+            if (opening && Goal.Type == Objective.Relief) Send(6, Goal.Site, 2);
             return true;
         }
 
@@ -219,6 +377,7 @@ namespace Skyrelay
         void Step(float dt)
         {
             Time += dt;
+            if (Goal.Site >= 0) Goal.Advance(Towers[Goal.Site].Owner, dt);
             for (int i = 0; i < Towers.Count; i++)
             {
                 TowerState tower = Towers[i];
@@ -240,9 +399,10 @@ namespace Skyrelay
                 if (tower.Units < tower.MaxUnits) tower.Units = Math.Min(tower.MaxUnits, tower.Units + produced);
             }
 
-            for (int i = Flights.Count - 1; i >= 0; i--)
+            forecastDirty = true;
+            for (int i = 0; i < Flights.Count; i++)
             {
-                if (!Advance(Flights[i], dt)) Flights.RemoveAt(i);
+                if (!Advance(Flights[i], dt)) Flights.RemoveAt(i--);
             }
             Encounters();
             for (int i = 0; i < Towers.Count; i++)
@@ -251,20 +411,29 @@ namespace Skyrelay
                 if (tower.SiegeUntil > 0f && tower.SiegeUntil <= Time + 0.000001f) ResolveSiege(tower);
             }
 
-            bool alive = Towers.Any(t => t.Owner == PlayerSide) || Flights.Any(f => f.Side == PlayerSide);
-            HashSet<int> enemies = new HashSet<int>(Towers.Where(t => t.Owner > 1).Select(t => t.Owner));
-            bool won = enemies.Count == 0 && !Flights.Any(f => f.Side != PlayerSide);
-            if (Mission != 0) won = won && Towers.All(t => t.Owner == PlayerSide);
-            if (!alive || won)
+            bool alive = false, hostileFlight = false, neutral = false;
+            int enemies = 0;
+            foreach (var tower in Towers)
             {
-                State = alive ? MatchState.Won : MatchState.Lost;
-                return;
+                if (tower.Owner == PlayerSide) alive = true;
+                else if (tower.Owner == 0) neutral = true;
+                else enemies |= 1 << tower.Owner;
             }
+            foreach (var flight in Flights)
+            {
+                if (flight.Side == PlayerSide) alive = true;
+                else hostileFlight = true;
+            }
+            // The first chart teaches capture with no opponent. Others end on the last hostile force.
+            bool eliminated = enemies == 0 && !hostileFlight && (Conquest || !neutral);
+            State = alive ? Goal.Result(this, eliminated) : MatchState.Lost;
+            if (State != MatchState.Playing) return;
 
             aiTime -= dt;
             if (aiTime <= 0.000001f)
             {
-                foreach (int side in enemies) Think(side);
+                for (int side = 2; side < attackBySide.Length; side++)
+                    if ((enemies & (1 << side)) != 0) Think(side);
                 aiTime = Mission == 0 ? 2.7f : Math.Max(2.8f, 5.5f - Mission * 0.115f);
             }
         }
@@ -280,6 +449,7 @@ namespace Skyrelay
                 int cost=Math.Min(flight.Units,Durability[obstacle]);
                 Durability[obstacle]-=cost;
                 flight.Units-=cost;
+                if (cost > 0) Impact?.Invoke(FlightPosition(flight, hits[flight.NextHit-1].at), flight.Side, ImpactKind.Contact);
                 if(flight.Units==0) return false;
             }
             float margin=Mathf.Min(.24f,.8f/Vector2.Distance(Towers[flight.From].Position,Towers[flight.To].Position));
@@ -291,9 +461,12 @@ namespace Skyrelay
             if (target.Owner == flight.Side)
             {
                 target.Units += flight.Units;
+                Goal.Reinforce(flight);
+                Impact?.Invoke(GroundPosition(target), flight.Side, ImpactKind.Aid);
                 return false;
             }
-            if (target.SiegeUntil <= 0f) target.SiegeUntil = Time + SiegeSeconds;
+            if (target.SiegeUntil <= 0f) target.SiegeUntil = Time + (target.Owner == 0 ? NeutralSeconds : SiegeSeconds);
+            Impact?.Invoke(flight.Position, flight.Side, ImpactKind.Contact);
             flight.Arrived = true;
             return true;
         }
@@ -317,6 +490,7 @@ namespace Skyrelay
                     a.Clash = clash;
                     b.Clash = clash;
                     clashes.Add(clash);
+                    Impact?.Invoke(clash.Position, a.Side, ImpactKind.Contact);
                     break;
                 }
             }
@@ -355,7 +529,7 @@ namespace Skyrelay
             Dictionary<int, int> totals = new Dictionary<int, int>();
             foreach (FlightState flight in Flights.Where(f => f.To == defender.Index && f.Arrived))
             {
-                int power = Strength(defender, flight);
+                int power = Strength(defender, flight.Units, flight.Factory);
                 int value;
                 totals.TryGetValue(flight.Side, out value);
                 totals[flight.Side] = value + power;
@@ -375,45 +549,124 @@ namespace Skyrelay
                 defender.Growth = 0f;
                 defender.Dispatches = 0;
                 defender.Recharge = DispatchSeconds;
+                Impact?.Invoke(GroundPosition(defender), owner, ImpactKind.Capture);
             }
             defender.Units = units;
             defender.SiegeUntil = 0f;
             Flights.RemoveAll(f => f.To == defender.Index && f.Arrived);
         }
 
+        // Rally only toward a stronger forward tower, never shuttle the same
+        // garrison back and forth. Leave a viable capture ahead of a rally.
+        float SupplyScore(int from, int to, DispatchPreview preview)
+        {
+            var a = Towers[from];
+            var b = Towers[to];
+            var front = aiFronts[to];
+            if (preview.Arriving == 0 || preview.Duration > front.Deadline) return float.NegativeInfinity;
+            if (front.Attack + front.Incoming > b.Units + front.Support)
+                return 30 + preview.Arriving - preview.Duration;
+            if (DifficultyLevel == Difficulty.Scout || a.Units < 14 || weakest[to] == int.MaxValue || b.Units >= b.MaxUnits * 1.5f)
+                return float.NegativeInfinity;
+            if (weakest[from] == int.MaxValue) return 4 + preview.Arriving - preview.Duration;
+            if (b.Units < a.Units || (b.Units == a.Units && to > from) ||
+                a.Units / 2 > weakest[from] || b.Units / 2 > weakest[to] + 4)
+                return float.NegativeInfinity;
+            return 3 - preview.Duration;
+        }
+
+        float AttackScore(TowerState target, Front front, DispatchPreview preview)
+        {
+            int opposition = target.Units;
+            int committed = 0;
+            float objective = target.Kind == TowerKind.Beacon ? 5f : 0f;
+            if (preview.Duration <= front.Deadline)
+            {
+                committed = front.OwnAttack;
+                if (committed > target.Units && committed == front.Attack) return float.NegativeInfinity;
+                if (committed < front.Attack) opposition = Math.Max(opposition, front.Attack);
+            }
+            else if (target.SiegeUntil > 0)
+            {
+                // A late wave fights the survivors, not the original garrison.
+                if (front.OwnAttack > target.Units && front.OwnAttack == front.Attack) return float.NegativeInfinity;
+                opposition = Math.Abs(target.Units - front.Attack);
+                if (front.Attack > target.Units) objective += 5f;
+            }
+            int spare = preview.Power + committed - opposition;
+            if (target.Owner != 0) objective += 3f;
+            if (spare > 0) objective += 3f;
+            return spare + objective;
+        }
+
         void Think(int side)
         {
+            if (DifficultyLevel == Difficulty.Admiral) ReadEconomy();
+            for (int i = 0; i < Towers.Count; i++)
+            {
+                aiFronts[i] = ReadFront(i, side);
+                weakest[i] = int.MaxValue;
+                for (int j = 0; j < Towers.Count; j++)
+                    if (Towers[j].Owner != side && !Path(i, j).blocked)
+                        weakest[i] = Math.Min(weakest[i], Towers[j].Units);
+            }
             float best = float.NegativeInfinity;
-            int bestFrom = -1;
+            int sources = 0;
             int bestTo = -1;
             for (int i = 0; i < Towers.Count; i++)
             {
                 TowerState a = Towers[i];
                 if (!CanDispatch(i, side) || a.Units < 8 - a.Tier) continue;
+                int danger = aiFronts[i].Attack + aiFronts[i].Incoming;
+                bool mustHold = danger > a.Units - a.Units / 2;
+                if (mustHold && a.SiegeUntil > 0) continue;
                 for (int j = 0; j < Towers.Count; j++)
                 {
-                    if (i == j) continue;
+                    if (i == j || Path(i, j).blocked) continue;
                     TowerState b = Towers[j];
-                    if (Flights.Any(f => f.Side == side && f.To == j && f.Progress < 1f)) continue;
-                    int incoming = Flights.Where(f => f.To == j && f.Side != side).Sum(f => f.Units);
-                    if (b.Owner == side && incoming <= b.Units) continue;
-                    int sent;
-                    int resultUnits;
-                    int resultOwner;
-                    if(!Preview(i, j, out sent, out resultUnits, out resultOwner)) continue;
-                    int spare = resultOwner == side ? resultUnits : -resultUnits;
-                    float travel = Distance(a, b) * (Mission == 0 ? 1f : 0.31f);
-                    bool intercepts = sent==a.Units/2 && b.Owner != 0 && b.Owner != side && Flights.Any(f => f.To == i && f.From == j && f.Side != side && f.Clash == null && f.Progress < 0.65f);
-                    float score = b.Owner == side ? 15f : intercepts ? 8f : spare - travel + (b.Kind == TowerKind.Beacon ? 5f : 0f) + (b.Owner != 0 ? 3f : 0f);
+                    var front = aiFronts[j];
+                    if (front.Friendly > 0) continue;
+                    if (!Preview(i, j, out var preview)) continue;
+                    bool intercepts = DifficultyLevel != Difficulty.Scout && preview.Arriving == preview.Sent &&
+                        Intercepts(i, j, side, preview);
+                    if (mustHold && !intercepts) continue;
+                    float score;
+                    if (b.Owner == side)
+                    {
+                        score = SupplyScore(i, j, preview);
+                    }
+                    else
+                    {
+                        float travel = Distance(a, b) * (Mission == 0 ? 1f : .31f);
+                        score = intercepts ? 12f : AttackScore(b, front, preview) - travel;
+                        // Don't let a high strategic value turn a futile attack into a priority.
+                        if (!intercepts && DifficultyLevel == Difficulty.Admiral && b.Owner != 0 &&
+                            b.SiegeUntil == 0 && preview.Arriving == preview.Sent &&
+                            preview.Power <= b.Units + front.Support && a.Units < a.MaxUnits)
+                            continue;
+                    }
+                    score += Priority(b, side, preview);
                     if (score > best)
                     {
                         best = score;
-                        bestFrom = i;
+                        sources = 1 << i;
                         bestTo = j;
                     }
                 }
             }
-            if (bestFrom >= 0 && (best > (Mission == 0 ? -9f : -3f) || Towers[bestFrom].Units >= Towers[bestFrom].MaxUnits)) Send(bestFrom, bestTo, side);
+            if (DifficultyLevel != Difficulty.Scout || Goal.Type == Objective.Hold)
+                Coordinate(side, ref best, ref sources, ref bestTo);
+            diversion[side] = donor[side] = -1;
+            if (sources == 0) return;
+            if (best <= (Mission == 0 ? -9f : -3f))
+            {
+                bool full = false;
+                foreach (var t in Towers)
+                    if ((sources & (1 << t.Index)) != 0 && t.Units >= t.MaxUnits) full = true;
+                if (!full) return;
+            }
+            SendGroup(sources, bestTo, side);
+            if (DifficultyLevel == Difficulty.Admiral) CoverFlank(side, sources, bestTo);
         }
     }
 }

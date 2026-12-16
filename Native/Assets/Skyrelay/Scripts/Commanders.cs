@@ -1,0 +1,165 @@
+using System;
+using UnityEngine;
+
+namespace Skyrelay
+{
+    public sealed partial class MatchModel
+    {
+        readonly FlightState scout = new FlightState();
+        readonly int[] production = new int[5];
+        readonly int[] diversion = { -1, -1, -1, -1, -1 };
+        readonly int[] donor = { -1, -1, -1, -1, -1 };
+
+        void ReadEconomy()
+        {
+            Array.Clear(production, 0, production.Length);
+            foreach (var tower in Towers)
+                if (tower.Owner != 0) production[tower.Owner] += tower.Kind == TowerKind.Beacon ? 2 : 1;
+        }
+
+        bool Intercepts(int from, int to, int side, DispatchPreview order)
+        {
+            foreach (var f in Flights)
+            {
+                if (f.Side == side || f.Arrived || f.Clash != null) continue;
+                var destination = Towers[f.To];
+                bool defending = destination.Owner == side;
+                if (defending && f.To == from && f.From == to && f.Progress < .65f) return true;
+                if (DifficultyLevel != Difficulty.Admiral || order.Sent < f.Units) continue;
+                var front = aiFronts[f.To];
+                bool relief = destination.Owner == f.Side && front.OwnAttack > destination.Units &&
+                    destination.Units + f.Units >= front.OwnAttack && Remaining(f) <= front.Deadline;
+                if (!relief && !(defending && f.Units + front.Attack > destination.Units)) continue;
+                // Samples are on the same 3D flight arcs used for live encounters.
+                scout.From = from;
+                scout.To = to;
+                for (int k = 3; k <= 9; k++)
+                {
+                    float t = k / 12f;
+                    float other = f.Progress + t * order.Duration / f.Duration;
+                    if (other > .75f) break;
+                    if (other >= .25f && (FlightPosition(scout, t) - FlightPosition(f, other)).sqrMagnitude <
+                        ContactDistance * ContactDistance) return true;
+                }
+            }
+            return false;
+        }
+
+        // After showing pressure on one flank, exploit the actual donor of
+        // reinforcements. If no one took the bait, keep the normal ranking.
+        void ObserveRelief(FlightState wave)
+        {
+            if (DifficultyLevel != Difficulty.Admiral || Towers[wave.To].Owner != wave.Side) return;
+            for (int side = 2; side < diversion.Length; side++)
+                if (side != wave.Side && wave.To == diversion[side]) donor[side] = wave.From;
+        }
+
+        float Priority(TowerState target, int side, DispatchPreview order)
+        {
+            float bonus = 0;
+            var front = aiFronts[target.Index];
+            if (target.Index == Goal.Site)
+            {
+                if (target.Owner == side) bonus = front.Incoming + front.Attack > 0 ? 16 : 0;
+                else if (Goal.Type == Objective.Control) bonus = 12 + Goal.RivalSeconds * .2f;
+                else if (Goal.Type == Objective.Relief || Goal.Type == Objective.Hold) bonus = 9;
+            }
+            if (DifficultyLevel != Difficulty.Admiral || target.Owner == side) return bonus;
+            if (order.Arriving == 0) return bonus - 8;
+            if (target.Kind == TowerKind.Beacon) bonus += 7;
+            if (target.Kind == TowerKind.Factory) bonus += 3;
+            if (target.Owner != 0)
+            {
+                bonus += Mathf.Clamp(production[target.Owner] - production[side], -1, 3) * 4;
+                if (target.Dispatches == 0) bonus += 5;
+                // Don't keep chasing a diversion once its relief force is committed.
+                if (front.Support > 0) bonus -= Math.Min(15, front.Support);
+                if (order.Power <= target.Units && front.OwnAttack == 0 && target.SiegeUntil == 0) bonus -= 8;
+            }
+            return bonus + (donor[side] == target.Index ? 18 : 0) - order.Duration;
+        }
+
+        void Coordinate(int side, ref float best, ref int sources, ref int destination)
+        {
+            int limit = Goal.Type == Objective.Hold ? 4 : DifficultyLevel == Difficulty.Admiral ? 3 : 2;
+            foreach (var target in Towers)
+            {
+                int to = target.Index;
+                var front = aiFronts[to];
+                if (target.Owner == side || front.Friendly > 0 || front.OwnAttack > target.Units) continue;
+                int force = 0;
+                float earliest = float.PositiveInfinity;
+                for (int count = 1; count <= limit; count++)
+                {
+                    int next = -1;
+                    float value = float.NegativeInfinity;
+                    foreach (var a in Towers)
+                    {
+                        int i = a.Index;
+                        if ((force & (1 << i)) != 0 || !CanDispatch(i, side) || a.Units < 7 || Path(i, to).blocked) continue;
+                        if (aiFronts[i].Attack + aiFronts[i].Incoming > a.Units - a.Units / 2) continue;
+                        if (!Preview(i, to, out var wave) || wave.Duration > front.Deadline) continue;
+                        float rating = wave.Power - wave.Duration;
+                        if (rating <= value) continue;
+                        next = i;
+                        value = rating;
+                    }
+                    if (next < 0) break;
+                    force |= 1 << next;
+                    earliest = Mathf.Min(earliest, TravelTime(next, to));
+                    var order = PreviewGroup(force, to, side);
+                    float window = target.Owner == 0 ? NeutralSeconds : SiegeSeconds;
+                    if (order.Duration > earliest + window) break;
+                    int defenders = Math.Max(target.Units + front.Support, front.Attack);
+                    if (target.Owner != 0)
+                    {
+                        float until = Mathf.Min(front.Deadline, earliest + window);
+                        int growth = Mathf.FloorToInt(until * (target.Kind == TowerKind.Beacon ? 2 : 1));
+                        defenders += Mathf.Clamp(target.MaxUnits - target.Units, 0, growth);
+                    }
+                    int margin = order.Power + front.OwnAttack - defenders;
+                    if (margin <= 0) continue;
+                    if (count == 1) break;
+                    float score = 9 + Mathf.Min(8, margin) - order.Duration - count + Priority(target, side, order);
+                    if (target.Owner != 0) score += 4;
+                    if (score > best)
+                    {
+                        best = score;
+                        sources = force;
+                        destination = to;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // A single safe reserve can pull defenders off a neighbouring tower.
+        // It pays the same charge as any other order, even if the bait is ignored.
+        void CoverFlank(int side, int sources, int destination)
+        {
+            if (Towers[destination].Owner == side) return;
+            int from = -1, to = -1;
+            float best = 0;
+            foreach (var a in Towers)
+            {
+                if ((sources & (1 << a.Index)) != 0 || !CanDispatch(a.Index, side) || a.Units < 12 ||
+                    aiFronts[a.Index].Incoming + aiFronts[a.Index].Attack > 0) continue;
+                foreach (var b in Towers)
+                {
+                    var front = aiFronts[b.Index];
+                    if (b.Index == destination || b.Owner == side || front.Friendly > 0 || front.OwnAttack > 0) continue;
+                    if (!Preview(a.Index, b.Index, out var wave)) continue;
+                    int growth = b.Owner == 0 ? 0 : Mathf.CeilToInt(wave.Duration + SiegeSeconds);
+                    if (wave.Power <= b.Units + front.Support) continue;
+                    if (wave.Power <= b.Units + growth && (a.Dispatches < 2 || a.Units < 18)) continue;
+                    float value = wave.Power - b.Units - wave.Duration + (b.Owner == 0 ? 1 : 5);
+                    if (value <= best) continue;
+                    best = value;
+                    from = a.Index;
+                    to = b.Index;
+                }
+            }
+            if (from >= 0 && Send(from, to, side) && Towers[to].Owner != 0) diversion[side] = to;
+        }
+    }
+}
