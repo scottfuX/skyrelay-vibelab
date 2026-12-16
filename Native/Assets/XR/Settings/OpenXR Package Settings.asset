@@ -310,6 +310,7 @@ MonoBehaviour:
   - {fileID: -4747202421983830976}
   - {fileID: 6400736956528817827}
   - {fileID: -7018574732604575512}
+  - {fileID: 2290320280056815187}
   - {fileID: 5882918799890874796}
   - {fileID: -222315842837782224}
   - {fileID: 475877964316597320}
@@ -334,6 +335,7 @@ MonoBehaviour:
   - {fileID: -20517619358798005}
   - {fileID: -8657558776950091714}
   - {fileID: -1078842983851022395}
+  - {fileID: 3036250614336612238}
   customLoaderName: LoaderForUnitySDK
   m_renderMode: 1
   m_latencyOptimization: 0
@@ -1102,7 +1104,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4e314dfef9af0904e80129bcc0a79361, type: 3}
   m_Name: HandTracking Android
   m_EditorClassIdentifier: 
-  m_enabled: 0
+  m_enabled: 1
   nameUi: Hand Tracking Subsystem
   version: 0.0.1
   featureIdInternal: com.unity.openxr.feature.input.handtracking
@@ -1375,7 +1377,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5019471fb2174e5c852ecd4047163007, type: 3}
   m_Name: HandInteractionProfile Android
   m_EditorClassIdentifier: 
-  m_enabled: 0
+  m_enabled: 1
   nameUi: Hand Interaction Profile
   version: 0.0.1
   featureIdInternal: com.unity.openxr.feature.input.handinteraction

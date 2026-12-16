@@ -1,3 +1,4 @@
+using UnityEngine.XR.Hands;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -45,10 +46,21 @@ namespace Skyrelay
         sealed class FlightView
         {
             public GameObject Root;
-            public GameObject Escorts;
+            public Transform[] Soldiers;
+            public Vector3[] Offsets;
             public BillboardText Units;
             public int DisplayedUnits;
         }
+
+        static readonly Vector3[] SquadOffsets = {
+            new Vector3(0f, 0f, .14f),
+            new Vector3(-.34f, -.02f, -.22f),
+            new Vector3(.34f, -.02f, -.22f),
+            new Vector3(-.56f, -.05f, -.56f),
+            new Vector3(.56f, -.05f, -.56f),
+        };
+
+        static int SquadSize(int units) => units >= 10 ? 5 : units >= 3 ? 3 : 1;
 
         sealed class ButtonView
         {
@@ -64,10 +76,18 @@ namespace Skyrelay
         {
             public XRNode Node;
             public InputDevice Device;
+            public Color BaseColor;
             public bool Valid;
             public bool HasPose;
             public Vector3 Position;
             public Quaternion Rotation = Quaternion.identity;
+            public Vector3 PinchWorldPosition;
+            public bool Optical, Armed, OpticalPoseSeeded;
+            public float PinchStrength;
+            public float Stable;
+            public float OpticalLostAt = -1f;
+            public float SwitchGuardUntil;
+            public float ButtonCooldownUntil;
             public bool Trigger;
             public bool PreviousTrigger;
             public bool Primary, AddPressed;
@@ -75,7 +95,11 @@ namespace Skyrelay
             public XRController Controller;
             public PoseControl Aim;
             public LineRenderer Beam;
+            public Material BeamMaterial;
             public GameObject Tip;
+            public Material TipMaterial;
+            public GameObject PinchOrb;
+            public Material PinchMaterial;
             public InteractiveTarget Hover;
             public Vector3 HitPoint;
             public int PressSource = -1;
@@ -84,6 +108,17 @@ namespace Skyrelay
 
         const float InitialBoardScale = 0.095f;
         const float RayDistance = 4f;
+        const float PinchPressThreshold = 0.78f;
+        const float PinchReleaseThreshold = 0.35f;
+        const float PinchDebounceSeconds = 0.045f;
+        const float OpticalLostTimeout = 0.20f;
+        const float ModeSwitchGuardSeconds = 0.25f;
+        const float ButtonCooldownSeconds = 0.22f;
+
+        bool OpticalActive => (leftHand != null && leftHand.Optical) || (rightHand != null && rightHand.Optical);
+        int lastActionFrame = -1;
+        float inputTimeOverride = -1f;
+        float InputNow => inputTimeOverride >= 0f ? inputTimeOverride : Time.unscaledTime;
 
         MatchModel match;
         Transform boardRoot;
@@ -150,6 +185,7 @@ namespace Skyrelay
             CreateHands();
             CreateAudio();
             LoadMission(0);
+            CheckAutoDemoLaunch();
         }
 
         void CreateMaterials()
@@ -303,15 +339,29 @@ namespace Skyrelay
         {
             GameObject root = new GameObject(node == XRNode.LeftHand ? "Left Controller" : "Right Controller");
             root.transform.SetParent(transform, false);
-            HandState hand = new HandState { Node = node };
-            hand.Beam = Visuals.Line("Beam", root.transform, Visuals.Unlit(color), .002f, true);
+            Material beamMat = Visuals.Unlit(color);
+            Material tipMat = Visuals.Unlit(color);
+            Material pinchMat = Visuals.Unlit(color);
+            HandState hand = new HandState
+            {
+                Node = node,
+                BaseColor = color,
+                BeamMaterial = beamMat,
+                TipMaterial = tipMat,
+                PinchMaterial = pinchMat
+            };
+            hand.Beam = Visuals.Line("Beam", root.transform, beamMat, .002f, true);
             hand.Beam.endWidth = .004f;
             hand.Beam.positionCount = 2;
-            hand.Tip = Visuals.Primitive(PrimitiveType.Sphere, "Beam Tip", root.transform, Vector3.zero, Vector3.one * .014f, Visuals.Unlit(color));
+            hand.Tip = Visuals.Primitive(PrimitiveType.Sphere, "Beam Tip", root.transform, Vector3.zero, Vector3.one * .014f, tipMat);
             Collider tipCollider = hand.Tip.GetComponent<Collider>();
             if (tipCollider != null) RemoveView(tipCollider);
+            hand.PinchOrb = Visuals.Primitive(PrimitiveType.Sphere, "Pinch Indicator", root.transform, Vector3.zero, Vector3.one * .020f, pinchMat);
+            Collider orbCollider = hand.PinchOrb.GetComponent<Collider>();
+            if (orbCollider != null) RemoveView(orbCollider);
             hand.Beam.gameObject.SetActive(false);
             hand.Tip.SetActive(false);
+            hand.PinchOrb.SetActive(false);
             return hand;
         }
 
@@ -407,7 +457,11 @@ namespace Skyrelay
         {
             float dt = Time.deltaTime;
             UpdateHands();
-            if (!paused && !menuOpen && !grabbing && match != null) match.Tick(dt);
+            if (!paused && !menuOpen && !grabbing && match != null)
+            {
+                StepAutoDemo(dt);
+                match.Tick(dt);
+            }
             RefreshVisuals(dt);
         }
 
@@ -426,75 +480,342 @@ namespace Skyrelay
             }
         }
 
+        bool ReadFingers(HandState hand)
+        {
+            var usage = hand.Node == XRNode.LeftHand ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand;
+            foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
+            {
+                if (!(device is UnityEngine.XR.OpenXR.Features.Interactions.HandInteractionProfile.HandInteraction fingers)) continue;
+                bool sameSide = false;
+                for (int i = 0; i < device.usages.Count; i++) sameSide |= device.usages[i] == usage;
+                if (!sameSide) continue;
+                var pose = fingers.pointer.ReadValue();
+                const InputTrackingState required = InputTrackingState.Position | InputTrackingState.Rotation;
+                if (!pose.isTracked || (pose.trackingState & required) != required) continue;
+                float strength = Mathf.Max(
+                    fingers.pinchValue != null ? fingers.pinchValue.ReadValue() : 0f,
+                    fingers.pointerActivateValue != null ? fingers.pointerActivateValue.ReadValue() : 0f);
+                Vector3 pinchPos = pose.position;
+                if (fingers.pinchPose != null)
+                {
+                    var pp = fingers.pinchPose.ReadValue();
+                    if (pp.isTracked) pinchPos = pp.position;
+                }
+                return ApplyPinch(hand, pose.position, pose.rotation, strength, pinchPos, true);
+            }
+            // Runtimes without EXT_hand_interaction can still expose tracked joints.
+            if (hands == null || !hands.running)
+            {
+                SubsystemManager.GetSubsystems(handSystems);
+                hands = handSystems.Find(system => system.running);
+            }
+            if (hands != null)
+            {
+                var tracked = hand.Node == XRNode.LeftHand ? hands.leftHand : hands.rightHand;
+                if (tracked.isTracked &&
+                    tracked.GetJoint(XRHandJointID.IndexTip).TryGetPose(out Pose index) &&
+                    tracked.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out Pose thumb) &&
+                    tracked.GetJoint(XRHandJointID.IndexProximal).TryGetPose(out Pose knuckle))
+                {
+                    var origin = eye.transform.parent;
+                    Vector3 head = origin ? origin.InverseTransformPoint(eye.transform.position) : eye.transform.position;
+                    Vector3 headRight = origin ? origin.InverseTransformDirection(eye.transform.right) : eye.transform.right;
+                    headRight.y = 0f;
+                    if (headRight.sqrMagnitude > 0.0001f) headRight.Normalize();
+                    float shoulderSide = hand.Node == XRNode.RightHand ? 0.16f : -0.16f;
+                    Vector3 shoulder = head - Vector3.up * .17f + headRight * shoulderSide;
+                    Vector3 direction = knuckle.position - shoulder;
+                    if (direction.sqrMagnitude > .01f)
+                    {
+                        Vector3 pinchMid = (index.position + thumb.position) * 0.5f;
+                        float strength = Mathf.InverseLerp(.047f, .012f, Vector3.Distance(index.position, thumb.position));
+                        return ApplyPinch(hand, knuckle.position, Quaternion.LookRotation(direction), strength, pinchMid, true);
+                    }
+                }
+            }
+            HandleOpticalLoss(hand);
+            return false;
+        }
+
+        void HandleOpticalLoss(HandState hand)
+        {
+            if (!hand.Optical) return;
+            float now = InputNow;
+            if (hand.OpticalLostAt < 0f) hand.OpticalLostAt = now;
+            // Suppress accidental TriggerUp while optical tracking drops out.
+            hand.PreviousTrigger = hand.Trigger;
+            hand.PinchStrength = 0f;
+            if (now - hand.OpticalLostAt < OpticalLostTimeout) return;
+            bool hadPending = hand.PressSource >= 0 || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
+            hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = false;
+            hand.OpticalLostAt = -1f;
+            hand.PressSource = -1;
+            hand.PressConsumed = true;
+            if (hadPending)
+            {
+                if (activeHand == hand || hand.PressSource >= 0) ClearSelection();
+                notice = "手部跟踪丢失  ·  已取消本次操作";
+                noticeUntil = clock + 2.2f;
+            }
+        }
+
+        readonly List<XRHandSubsystem> handSystems = new List<XRHandSubsystem>();
+        XRHandSubsystem hands;
+
+        bool ApplyPinch(HandState hand, Vector3 position, Quaternion rotation, float strength, Vector3 pinchPosition, bool localSpace)
+        {
+            float now = InputNow;
+            hand.OpticalLostAt = -1f;
+            if (!hand.Optical)
+            {
+                bool wasController = hand.Valid && hand.HasPose;
+                hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.Grip = hand.Primary = false;
+                hand.OpticalPoseSeeded = false;
+                hand.PressSource = -1;
+                hand.PressConsumed = true;
+                hand.Stable = now;
+                hand.SwitchGuardUntil = now + ModeSwitchGuardSeconds;
+                if (wasController && activeHand == hand) ClearSelection();
+                notice = "裸手操控  ·  捏合选塔，指向目标松开派兵";
+                noticeUntil = clock + 3.5f;
+            }
+            hand.Valid = hand.HasPose = hand.Optical = true;
+            hand.Grip = false;
+            hand.Primary = false;
+            hand.PinchStrength = Mathf.Clamp01(strength);
+            var origin = localSpace ? eye.transform.parent : null;
+            Vector3 worldPos = origin ? origin.TransformPoint(position) : position;
+            Quaternion worldRot = origin ? origin.rotation * rotation : rotation;
+            Vector3 worldPinch = origin ? origin.TransformPoint(pinchPosition) : pinchPosition;
+            if (!hand.OpticalPoseSeeded)
+            {
+                hand.Position = worldPos;
+                hand.Rotation = worldRot;
+                hand.PinchWorldPosition = worldPinch;
+                hand.OpticalPoseSeeded = true;
+            }
+            else
+            {
+                float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-26f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
+                hand.Position = Vector3.Lerp(hand.Position, worldPos, smooth);
+                hand.Rotation = Quaternion.Slerp(hand.Rotation, worldRot, smooth);
+                hand.PinchWorldPosition = Vector3.Lerp(hand.PinchWorldPosition, worldPinch, smooth);
+            }
+            hand.PreviousTrigger = hand.Trigger;
+            if (hand.PinchStrength < PinchReleaseThreshold) hand.Armed = true;
+            if (now < hand.SwitchGuardUntil)
+            {
+                hand.Trigger = false;
+                hand.Stable = now;
+                return true;
+            }
+            bool pressed = hand.Armed && hand.PinchStrength >= (hand.Trigger ? PinchReleaseThreshold : PinchPressThreshold);
+            if (pressed == hand.Trigger) hand.Stable = now;
+            else if (now - hand.Stable >= PinchDebounceSeconds)
+            {
+                hand.Trigger = pressed;
+                hand.Stable = now;
+            }
+            return true;
+        }
+
         void UpdateHand(HandState hand)
         {
             hand.Hover = null;
             hand.AddPressed = false;
             hand.Valid = false;
             hand.HasPose = false;
-            if (!hand.Device.isValid) hand.Device = InputDevices.GetDeviceAtXRNode(hand.Node);
-            if (hand.Device.isValid)
+            if (!ReadFingers(hand))
             {
-                hand.Valid = true;
-                Vector3 position;
-                Quaternion rotation;
-                bool hasPosition = hand.Device.TryGetFeatureValue(CommonUsages.devicePosition, out position);
-                bool hasRotation = hand.Device.TryGetFeatureValue(CommonUsages.deviceRotation, out rotation);
-                if (hasPosition && hasRotation)
+                bool waitingOpticalLoss = hand.Optical && hand.OpticalLostAt >= 0f;
+                if (!hand.Device.isValid) hand.Device = InputDevices.GetDeviceAtXRNode(hand.Node);
+                if (!waitingOpticalLoss && hand.Device.isValid && (hand.Device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)
                 {
-                    hand.HasPose = true;
-                    hand.Position = eye.transform.parent ? eye.transform.parent.TransformPoint(position) : position;
-                    hand.Rotation = eye.transform.parent ? eye.transform.parent.rotation*rotation : rotation;
+                    if (hand.Optical)
+                    {
+                        hand.Optical = hand.OpticalPoseSeeded = hand.Armed = false;
+                        hand.OpticalLostAt = -1f;
+                        hand.PressSource = -1;
+                        hand.PressConsumed = true;
+                        hand.SwitchGuardUntil = InputNow + ModeSwitchGuardSeconds;
+                        if (activeHand == hand) ClearSelection();
+                        notice = "已切换手柄  ·  扳机派兵，双手握持调沙盘";
+                        noticeUntil = clock + 3f;
+                    }
+                    ReadControllerState(hand);
                 }
-                bool trigger;
-                if (!hand.Device.TryGetFeatureValue(CommonUsages.triggerButton, out trigger))
+                else
                 {
-                    float triggerValue;
-                    trigger = hand.Device.TryGetFeatureValue(CommonUsages.trigger, out triggerValue) && triggerValue > 0.55f;
+                    hand.PreviousTrigger = hand.Trigger;
+                    if (!waitingOpticalLoss)
+                    {
+                        hand.Trigger = false;
+                        hand.Primary = false;
+                        hand.Grip = false;
+                    }
                 }
-                bool grip;
-                if (!hand.Device.TryGetFeatureValue(CommonUsages.gripButton, out grip))
-                {
-                    float gripValue;
-                    grip = hand.Device.TryGetFeatureValue(CommonUsages.grip, out gripValue) && gripValue > 0.55f;
-                }
-                hand.PreviousTrigger = hand.Trigger;
-                hand.Trigger = trigger;
-                hand.Grip = grip;
-                hand.Device.TryGetFeatureValue(CommonUsages.primaryButton, out bool primary);
-                hand.AddPressed = primary && !hand.Primary;
-                hand.Primary = primary;
             }
-            else
-            {
-                hand.PreviousTrigger = hand.Trigger;
-                hand.Trigger = false;
-                hand.Primary = false;
-                hand.Grip = false;
-            }
+            UpdateHandVisuals(hand);
+        }
 
+        void ReadControllerState(HandState hand)
+        {
+            hand.Valid = true;
+            Vector3 position;
+            Quaternion rotation;
+            bool hasPosition = hand.Device.TryGetFeatureValue(CommonUsages.devicePosition, out position);
+            bool hasRotation = hand.Device.TryGetFeatureValue(CommonUsages.deviceRotation, out rotation);
+            if (hasPosition && hasRotation)
+            {
+                hand.HasPose = true;
+                hand.Position = eye.transform.parent ? eye.transform.parent.TransformPoint(position) : position;
+                hand.Rotation = eye.transform.parent ? eye.transform.parent.rotation * rotation : rotation;
+            }
+            bool trigger;
+            if (!hand.Device.TryGetFeatureValue(CommonUsages.triggerButton, out trigger))
+            {
+                float triggerValue;
+                trigger = hand.Device.TryGetFeatureValue(CommonUsages.trigger, out triggerValue) && triggerValue > 0.55f;
+            }
+            bool grip;
+            if (!hand.Device.TryGetFeatureValue(CommonUsages.gripButton, out grip))
+            {
+                float gripValue;
+                grip = hand.Device.TryGetFeatureValue(CommonUsages.grip, out gripValue) && gripValue > 0.55f;
+            }
+            if (InputNow < hand.SwitchGuardUntil)
+            {
+                hand.PreviousTrigger = trigger;
+                hand.Trigger = trigger;
+                hand.Grip = false;
+                hand.Primary = false;
+                hand.AddPressed = false;
+                return;
+            }
+            hand.PreviousTrigger = hand.Trigger;
+            hand.Trigger = trigger;
+            hand.Grip = grip;
+            hand.Device.TryGetFeatureValue(CommonUsages.primaryButton, out bool primary);
+            hand.AddPressed = primary && !hand.Primary;
+            hand.Primary = primary;
+        }
+
+        void UpdateHandVisuals(HandState hand)
+        {
             if (!hand.HasPose)
             {
                 hand.Beam.gameObject.SetActive(false);
                 hand.Tip.SetActive(false);
-                hand.PressSource = -1;
+                if (hand.PinchOrb) hand.PinchOrb.SetActive(false);
+                if (!hand.Optical) hand.PressSource = -1;
                 return;
             }
 
-            Ray ray = AimRay(hand);
+            Ray ray = hand.Optical ? new Ray(hand.Position, hand.Rotation * Vector3.forward) : AimRay(hand);
             InteractiveTarget target;
             Vector3 point;
             Pick(ray, out target, out point);
             hand.Hover = target;
             hand.HitPoint = point;
             Vector3 end = target != null ? point : ray.GetPoint(1.15f);
-            hand.Beam.gameObject.SetActive(!grabbing);
+            bool showBeam = !grabbing;
+            hand.Beam.gameObject.SetActive(showBeam);
+            float pinchGlow = hand.Optical ? (hand.Trigger ? 1f : Mathf.InverseLerp(0.15f, PinchPressThreshold, hand.PinchStrength) * 0.7f) : 0f;
+            Color activeColor = Color.Lerp(hand.BaseColor, Mint, pinchGlow);
+            if (hand.BeamMaterial) hand.BeamMaterial.color = activeColor;
+            if (hand.TipMaterial) hand.TipMaterial.color = activeColor;
+            hand.Beam.startWidth = hand.Optical && hand.Trigger ? .0035f : .002f;
+            hand.Beam.endWidth = hand.Optical ? Mathf.Lerp(.004f, .0095f, pinchGlow) : .004f;
             hand.Beam.SetPosition(0, ray.origin);
             hand.Beam.SetPosition(1, end);
-            hand.Tip.SetActive(target != null && !grabbing);
-            if (target != null) hand.Tip.transform.position = point;
-
+            bool showTip = showBeam && (target != null || (hand.Optical && hand.Trigger));
+            hand.Tip.SetActive(showTip);
+            if (showTip)
+            {
+                hand.Tip.transform.position = end;
+                hand.Tip.transform.localScale = Vector3.one * (hand.Optical && hand.Trigger ? .021f : .014f);
+            }
+            if (hand.PinchOrb)
+            {
+                bool showOrb = showBeam && hand.Optical;
+                hand.PinchOrb.SetActive(showOrb);
+                if (showOrb)
+                {
+                    hand.PinchOrb.transform.position = hand.PinchWorldPosition;
+                    float orbSize = Mathf.Lerp(.022f, .011f, hand.PinchStrength);
+                    hand.PinchOrb.transform.localScale = Vector3.one * orbSize;
+                    if (hand.PinchMaterial) hand.PinchMaterial.color = Color.Lerp(hand.BaseColor, hand.Trigger ? Mint : Honey, pinchGlow);
+                }
+            }
         }
+
+        // Deterministic entry points used by automated Editor verification and simulated-hand previews.
+        internal void TestSetOpticalHand(bool right, bool tracked, Vector3 worldPosition, Quaternion worldRotation, float pinchStrength, float timeSeconds)
+        {
+            inputTimeOverride = timeSeconds;
+            HandState hand = right ? rightHand : leftHand;
+            hand.Hover = null;
+            hand.AddPressed = false;
+            hand.Valid = false;
+            hand.HasPose = false;
+            if (tracked) ApplyPinch(hand, worldPosition, worldRotation, pinchStrength, worldPosition, false);
+            else HandleOpticalLoss(hand);
+            UpdateHandVisuals(hand);
+            if (hand.HasPose) HandleTrigger(hand);
+        }
+
+        internal void TestSetController(bool right, bool valid, Vector3 worldPosition, Quaternion worldRotation, bool trigger, bool grip, bool primary, float timeSeconds)
+        {
+            inputTimeOverride = timeSeconds;
+            HandState hand = right ? rightHand : leftHand;
+            hand.Hover = null;
+            hand.AddPressed = false;
+            hand.Valid = valid;
+            hand.HasPose = valid;
+            if (valid && hand.Optical)
+            {
+                hand.Optical = hand.OpticalPoseSeeded = hand.Armed = false;
+                hand.OpticalLostAt = -1f;
+                hand.PressSource = -1;
+                hand.PressConsumed = true;
+                hand.SwitchGuardUntil = timeSeconds + ModeSwitchGuardSeconds;
+                if (activeHand == hand) ClearSelection();
+                notice = "已切换手柄  ·  扳机派兵，双手握持调沙盘";
+                noticeUntil = clock + 3f;
+            }
+            if (valid)
+            {
+                hand.Position = worldPosition;
+                hand.Rotation = worldRotation;
+                if (timeSeconds < hand.SwitchGuardUntil)
+                {
+                    hand.PreviousTrigger = trigger;
+                    hand.Trigger = trigger;
+                    hand.Grip = false;
+                    hand.Primary = false;
+                }
+                else
+                {
+                    hand.PreviousTrigger = hand.Trigger;
+                    hand.Trigger = trigger;
+                    hand.Grip = grip;
+                    hand.AddPressed = primary && !hand.Primary;
+                    hand.Primary = primary;
+                }
+            }
+            else
+            {
+                hand.PreviousTrigger = hand.Trigger;
+                hand.Trigger = false;
+                hand.Grip = false;
+                hand.Primary = false;
+            }
+            UpdateHandVisuals(hand);
+            UpdateBoardGrab();
+            if (!grabbing && hand.HasPose) HandleTrigger(hand);
+        }
+
+        internal void TestClearTimeOverride() => inputTimeOverride = -1f;
 
         Ray AimRay(HandState hand)
         {
@@ -528,8 +849,18 @@ namespace Skyrelay
                 return;
             }
             if (hand.Trigger == hand.PreviousTrigger) return;
-            if (hand.Trigger) TriggerDown(hand, hand.Hover);
-            else TriggerUp(hand, hand.Hover);
+            // Prevent simultaneous two-hand conflicting actions on the same frame in live runtime.
+            if (inputTimeOverride < 0f && lastActionFrame == Time.frameCount) return;
+            if (hand.Trigger)
+            {
+                lastActionFrame = Time.frameCount;
+                TriggerDown(hand, hand.Hover);
+            }
+            else
+            {
+                lastActionFrame = Time.frameCount;
+                TriggerUp(hand, hand.Hover);
+            }
         }
 
         void UpdateDesktopFallback()
@@ -586,6 +917,8 @@ namespace Skyrelay
             }
             if (target.Kind == InteractiveKind.Button)
             {
+                if (hand.Optical && InputNow < hand.ButtonCooldownUntil) return;
+                hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
                 ClickButton(target.Action);
                 Play(buttonClip);
                 hand.PressConsumed = true;
@@ -595,6 +928,8 @@ namespace Skyrelay
             if (target.Kind == InteractiveKind.Mission)
             {
                 if (!menuOpen) return;
+                if (hand.Optical && InputNow < hand.ButtonCooldownUntil) return;
+                hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
                 difficulty = menuDifficulty;
                 tactical = menuTactical;
                 LoadMission(target.Index);
@@ -755,7 +1090,7 @@ namespace Skyrelay
 
         void UpdateBoardGrab()
         {
-            bool both = leftHand.HasPose && rightHand.HasPose && leftHand.Grip && rightHand.Grip;
+            bool both = leftHand.HasPose && rightHand.HasPose && leftHand.Grip && rightHand.Grip && !leftHand.Optical && !rightHand.Optical;
             if (both && !grabbing)
             {
                 grabbing = true;
@@ -908,8 +1243,20 @@ namespace Skyrelay
                 if (direction.sqrMagnitude > 0.001f)
                     view.Root.transform.localRotation = Quaternion.LookRotation(direction, Vector3.up) * Quaternion.Euler(0, 0, bank);
                 view.Units.gameObject.SetActive(!flight.Arrived);
-                view.Units.transform.position = view.Root.transform.position + eye.transform.up * (.48f * boardRoot.lossyScale.x);
-                if (view.Escorts) view.Escorts.SetActive(flight.Units >= 10 && !flight.Arrived);
+                view.Units.transform.position = view.Root.transform.position + eye.transform.up * (.58f * boardRoot.lossyScale.x);
+                int activeCount = SquadSize(flight.Units);
+                for (int n = 0; n < view.Soldiers.Length; n++)
+                {
+                    bool shown = n < activeCount;
+                    view.Soldiers[n].gameObject.SetActive(shown);
+                    if (!shown) continue;
+                    float phase = clock * 14f + flight.From * 1.7f + n * 1.35f;
+                    float hop = Mathf.Abs(Mathf.Sin(phase)) * .085f;
+                    float waddle = Mathf.Sin(phase) * 14f;
+                    float lean = 10f + 6f * Mathf.Cos(phase * 2f);
+                    view.Soldiers[n].localPosition = view.Offsets[n] + Vector3.up * hop;
+                    view.Soldiers[n].localRotation = Quaternion.Euler(lean, 180f + Mathf.Sin(phase) * 7f, waddle);
+                }
                 if (view.DisplayedUnits != flight.Units)
                 {
                     view.DisplayedUnits = flight.Units;
@@ -922,19 +1269,24 @@ namespace Skyrelay
         {
             GameObject root = new GameObject("Flight " + flight.From + "-" + flight.To);
             root.transform.SetParent(flightRoot, false);
-            voyage.Dye(voyage.Part("Skylark", root.transform, Vector3.zero, flight.Factory ? .56f : .48f), flight.Side);
-            GameObject escorts = null;
-            if (flight.Units >= 10)
+            string courier = flight.Side switch { 1 => "BlueCourier", 2 => "RedCourier", 3 => "AmberCourier", _ => "JadeCourier" };
+            int count = SquadSize(flight.Units);
+            var soldiers = new Transform[count];
+            var offsets = new Vector3[count];
+            float leadScale = flight.Factory ? 1.18f : 1.04f;
+            float wingScale = flight.Factory ? .94f : .84f;
+            for (int i = 0; i < count; i++)
             {
-                escorts = new GameObject("Escorts");
-                escorts.transform.SetParent(root.transform, false);
-                for (int i = -1; i <= 1; i += 2)
-                    voyage.Dye(voyage.Part("Skylark", escorts.transform, new Vector3(i*.31f, -.06f, -.27f), .18f), flight.Side);
+                Vector3 offset = SquadOffsets[i];
+                offsets[i] = offset;
+                var soldier = voyage.Part(courier, root.transform, offset, i == 0 ? leadScale : wingScale, 180f);
+                voyage.Stride(soldier, 1f + flight.From * 1.7f + i * 1.35f);
+                soldiers[i] = soldier;
             }
-            var text = deck.Text("Flight Units", root.transform, Vector3.up*.4f, flight.Units.ToString(),
+            var text = deck.Text("Flight Units", root.transform, Vector3.up * .56f, flight.Units.ToString(),
                 Color.white, .315f, .47f, layer: 1);
             deck.Art(text.transform, "wing" + flight.Side, 0, -.012f, .6f, .425f, 0);
-            return new FlightView { Root = root, Escorts = escorts, Units = text, DisplayedUnits = flight.Units };
+            return new FlightView { Root = root, Soldiers = soldiers, Offsets = offsets, Units = text, DisplayedUnits = flight.Units };
         }
 
         void RefreshInterface()
@@ -993,6 +1345,15 @@ namespace Skyrelay
         {
             deck?.Dispose();
             RemoveView(course);
+            void DisposeHand(HandState hand)
+            {
+                if (hand == null) return;
+                RemoveView(hand.BeamMaterial);
+                RemoveView(hand.TipMaterial);
+                RemoveView(hand.PinchMaterial);
+            }
+            DisposeHand(leftHand);
+            DisposeHand(rightHand);
             if (Application.isPlaying)
             {
                 voyage?.Dispose();

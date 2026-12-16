@@ -20,7 +20,7 @@ SubShader {
             UNITY_VERTEX_OUTPUT_STEREO
         };
         float3 _Sun, _Fill, _Dye;
-        float _Swim, _Flutter, _Breeze;
+        float _Swim, _Flutter, _Breeze, _Stride;
         Output vert(Input v) {
             Output o;
             UNITY_SETUP_INSTANCE_ID(v);
@@ -30,6 +30,14 @@ SubShader {
             half3 light=lerp(half3(.24,.22,.32),_Fill,n.y*.5+.5)+diffuse*_Sun;
             v.vertex.y+=_Swim*smoothstep(.55,5.75,-v.vertex.x)*sin(_Breeze*1.75+v.vertex.x*.63);
             v.vertex.z+=_Flutter*max(v.vertex.x,0)*.24*sin(_Breeze*4.6-v.vertex.x*10);
+            float run=step(.001,_Stride);
+            float gait=sin(_Breeze*16.0+_Stride);
+            float boot=run*smoothstep(.095,.045,v.vertex.y);
+            float side=v.vertex.x<0?-1:1;
+            v.vertex.z+=boot*side*gait*.068;
+            v.vertex.y+=boot*max(0,side*gait)*.036;
+            v.vertex.y+=run*smoothstep(.155,.28,abs(v.vertex.x))*gait*.045;
+            v.vertex.y+=run*smoothstep(.08,.24,v.vertex.z)*step(.06,v.vertex.y)*sin(_Breeze*14.0+_Stride-v.vertex.z*9.0)*.028;
             o.vertex=UnityObjectToClipPos(v.vertex);
             half3 enamel = v.color.r > 1.5 ? _Dye * (v.color.r > 2.5 ? .38 : 1) : v.color.rgb;
             // Jade ground cover, warm sunlit faces and a cool bounce on shaded stone.

@@ -11,14 +11,14 @@ app:
     - assets/detail-1.jpg
     - assets/detail-2.jpg
 version:
-  name: 0.2.1
-  notes: 新增多塔联合派兵与友方增援目标；三档 AI 难度；坚守、争夺、解围、攻坚四类战术目标与原征服模式并行；重制城堡、晶塔、工坊、盾塔模型与战斗特效；统一重绘字体、兵力徽章、按钮与方向性派兵航线，中文渲染不再依赖设备字体。
-  review_notes: 首屏为风汐港。左下「多选」可依次点选多座蓝塔联合派兵，「定目标」用于联合增援。手柄扳机点蓝方哨塔再点目标，首单开始计时。双手按住握持键调整沙盘。右上角选关进入第 1 关黎明堡，派兵到中立塔并等待换旗；推荐再体验第 11 关逆流和第 22 关天穹之巅。无需游戏账号或联网。本版已完成 Unity 编辑器测试，尚未完成 PICO 真机验证。
+  name: 0.2.2
+  notes: 全新原创云海浮岛哨塔图标并贯通 Unity、Android 自适应与 PICO 分层 SDF 资源；军队恢复原版小人外观，复用 Isles.bytes 兵模并加入奔跑迈步动作与小队编队；接入 PICO OpenXR 真实裸手追踪（任一手指向、捏合选择、拖动松开派兵，全程脱离手柄操作菜单/选关/暂停/重开/多选，含可见反馈、中文提示、防抖、跟踪丢失取消与手柄无冲突切换），完整保留手柄玩法；新增默认关闭的测试专用隔离自动对局演示模式。
+  review_notes: 首屏为风汐港，支持裸手追踪与手柄两种操作并可无缝切换。裸手模式下任一手指向蓝方哨塔捏合选择，拖动至目标松开（或再次捏合）即可派兵，同样支持捏合操作「选关」「多选」「暂停」「重开」「下一关」等全部按钮；手柄模式保留扳机派兵、A/X 加选与双手握持调整沙盘。无需游戏账号或联网。本版已完成 Unity 6000.7.0f1 编辑器行为测试、图标质量校验与 ARM64 Release APK 构建；当前无 PICO 真机在线，真机实测与人体手势实测待连接设备后补充。
 build:
   repo_url: https://github.com/scottfuX/skyrelay-vibelab
   repo_visibility: public
   tech_stack: unity
   ai_tool: Devin
   ai_model: GPT-6.3 Astra
-  features: [controller_support]
+  features: [controller_support, hand_tracking]
   teammates: []

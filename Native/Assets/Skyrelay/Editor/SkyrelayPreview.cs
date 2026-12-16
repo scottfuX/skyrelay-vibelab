@@ -46,10 +46,15 @@ namespace Skyrelay.EditorTools
             GameObject host = new GameObject("Skyrelay Sequence Host");
             SkyrelayGame game = host.AddComponent<SkyrelayGame>();
             Invoke(game, "Start");
+            MethodInfo enableDemo = typeof(SkyrelayGame).GetMethod("EnableAutoDemo", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo stepDemo = typeof(SkyrelayGame).GetMethod("StepAutoDemo", BindingFlags.Instance | BindingFlags.NonPublic);
             FieldInfo matchField = typeof(SkyrelayGame).GetField("match", BindingFlags.Instance | BindingFlags.NonPublic);
             MethodInfo refresh = typeof(SkyrelayGame).GetMethod("RefreshVisuals", BindingFlags.Instance | BindingFlags.NonPublic);
-            MatchModel match = matchField != null ? matchField.GetValue(game) as MatchModel : null;
-            if (match == null || refresh == null) throw new Exception("Unable to access Skyrelay match for sequence capture");
+            if (enableDemo == null || stepDemo == null || matchField == null || refresh == null)
+                throw new Exception("Unable to access Skyrelay auto-demo hooks for sequence capture");
+            enableDemo.Invoke(game, new object[] { true });
+            MatchModel match = matchField.GetValue(game) as MatchModel;
+            if (match == null) throw new Exception("Unable to access Skyrelay match for sequence capture");
 
             int width = 1920;
             int height = 1080;
@@ -81,12 +86,11 @@ namespace Skyrelay.EditorTools
             {
                 for (int frame = 0; frame < frames; frame++)
                 {
-                    if (frame == Mathf.RoundToInt(0.83f * fps)) match.Send(0, 1, MatchModel.PlayerSide);
-                    if (frame == Mathf.RoundToInt(3.83f * fps)) match.Send(0, 3, MatchModel.PlayerSide);
-                    if (frame == Mathf.RoundToInt(6.83f * fps)) match.Send(1, 4, MatchModel.PlayerSide);
-                    if (frame == Mathf.RoundToInt(9.83f * fps)) match.Send(0, 2, MatchModel.PlayerSide);
+                    stepDemo.Invoke(game, new object[] { step });
+                    match = (MatchModel)matchField.GetValue(game);
                     match.Tick(step);
                     refresh.Invoke(game, new object[] { step });
+                    foreach (var label in UnityEngine.Object.FindObjectsByType<BillboardText>()) Invoke(label, "LateUpdate");
                     camera.Render();
                     image.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
                     image.Apply();
@@ -182,6 +186,7 @@ namespace Skyrelay.EditorTools
                 if(level==1 && battle.State!=MatchState.Won) throw new Exception("Tutorial failed");
             }
             Debug.Log($"All opening orders and tutorial capture passed; {checkedTargets} camera and seated hand rays");
+            VerifyBareHandAndGlyphs(game, camera);
             load.Invoke(game,new object[]{0});
             for (int i = 0; i < 3; i++) Invoke(game, "Update");
 
@@ -254,6 +259,30 @@ namespace Skyrelay.EditorTools
             if (twins.Orders != 2 || twins.Flights.Count != 2) throw new Exception("Two-source selection failed");
             twins.Tick(1);
             Snapshot("Squadrons.png");
+
+            // Capture a clearly separated local simulated-hand preview showing optical pinch orb, drag beam, route preview, and Chinese HUD prompt.
+            load.Invoke(game, new object[] { 0 });
+            refresh.Invoke(game, new object[] { 0f });
+            Physics.SyncTransforms();
+            var setOptical = typeof(SkyrelayGame).GetMethod("TestSetOpticalHand", fields);
+            var clearTime = typeof(SkyrelayGame).GetMethod("TestClearTimeOverride", fields);
+            targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
+            Vector3 simHandOrigin = new Vector3(0.24f, 1.38f, 0.52f);
+            Vector3 fromPos = Tower(0).GetComponentInChildren<BillboardText>().transform.position;
+            Vector3 toPos = Tower(5).GetComponentInChildren<BillboardText>().transform.position;
+            Quaternion aimFrom = Quaternion.LookRotation((fromPos - simHandOrigin).normalized, Vector3.up);
+            Quaternion aimTo = Quaternion.LookRotation((toPos - simHandOrigin).normalized, Vector3.up);
+            setOptical.Invoke(game, new object[] { true, true, simHandOrigin, aimFrom, 0f, 10.0f });
+            refresh.Invoke(game, new object[] { 0.02f });
+            Snapshot("HandNotice.png");
+            setOptical.Invoke(game, new object[] { true, true, simHandOrigin, aimFrom, 0f, 10.30f });
+            setOptical.Invoke(game, new object[] { true, true, simHandOrigin, aimFrom, 0.92f, 10.32f });
+            setOptical.Invoke(game, new object[] { true, true, simHandOrigin, aimFrom, 0.92f, 10.40f });
+            setOptical.Invoke(game, new object[] { true, true, simHandOrigin, aimTo, 0.90f, 10.45f });
+            Snapshot("HandPreview.png");
+            setOptical.Invoke(game, new object[] { true, false, simHandOrigin, aimTo, 0f, 10.70f });
+            clearTime.Invoke(game, null);
+
             // The red garrison behind the right factory used to disappear under its route callout.
             load.Invoke(game, new object[]{20});
             targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
@@ -290,6 +319,189 @@ namespace Skyrelay.EditorTools
             camera.transform.rotation = originalRotation;
             camera.transform.SetParent(originalParent, true);
             Debug.Log("Captured preview to " + output);
+        }
+
+        static void VerifyBareHandAndGlyphs(SkyrelayGame game, Camera camera)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var load = typeof(SkyrelayGame).GetMethod("LoadMission", flags);
+            var refresh = typeof(SkyrelayGame).GetMethod("RefreshVisuals", flags);
+            var setOptical = typeof(SkyrelayGame).GetMethod("TestSetOpticalHand", flags);
+            var setController = typeof(SkyrelayGame).GetMethod("TestSetController", flags);
+            var clearTime = typeof(SkyrelayGame).GetMethod("TestClearTimeOverride", flags);
+            var modelField = typeof(SkyrelayGame).GetField("match", flags);
+            var menuField = typeof(SkyrelayGame).GetField("menuOpen", flags);
+            var pausedField = typeof(SkyrelayGame).GetField("paused", flags);
+            var selectedField = typeof(SkyrelayGame).GetField("selected", flags);
+            var noticeField = typeof(SkyrelayGame).GetField("notice", flags);
+            var deckField = typeof(SkyrelayGame).GetField("deck", flags);
+            var boardField = typeof(SkyrelayGame).GetField("boardRoot", flags);
+            var flightViewsField = typeof(SkyrelayGame).GetField("flightViews", flags);
+
+            // 1. Verify Deck.bytes glyph coverage for all bare-hand and HUD Chinese prompts.
+            var deck = deckField.GetValue(game);
+            var glyphsField = deck.GetType().GetField("glyphs", flags);
+            var glyphsDict = glyphsField.GetValue(deck);
+            var containsKey = glyphsDict.GetType().GetMethod("ContainsKey");
+            string[] mustRender = {
+                "裸手操控  ·  捏合选塔，指向目标松开派兵",
+                "已切换手柄  ·  扳机派兵，双手握持调沙盘",
+                "手部跟踪丢失  ·  已取消本次操作",
+                "捏合蓝塔拖动松开派兵  ·  可点左下「多选」",
+                "左切规则  ·  右选难度  ·  捏合关卡开战",
+                "拖动到目标松开派兵",
+                "捏合开战",
+                "自动对局演示  ·  进度已隔离"
+            };
+            foreach (string phrase in mustRender)
+            {
+                foreach (char c in phrase)
+                {
+                    if (!(bool)containsKey.Invoke(glyphsDict, new object[] { c }))
+                        throw new Exception($"Deck.bytes missing required Chinese glyph: '{c}' in \"{phrase}\"");
+                }
+            }
+
+            Vector3 AimPos(InteractiveTarget target)
+            {
+                var label = target.GetComponentInChildren<BillboardText>();
+                return label ? label.transform.position : target.transform.position;
+            }
+            InteractiveTarget FindTower(int idx) => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
+                t => t.Kind == InteractiveKind.Tower && t.Index == idx);
+            InteractiveTarget FindButton(string action) => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
+                t => t.Kind == InteractiveKind.Button && t.Action == action);
+            InteractiveTarget FindMissionCard(int idx) => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
+                t => t.Kind == InteractiveKind.Mission && t.Index == idx);
+
+            void OpticalStep(bool right, Vector3 origin, Vector3 aimTarget, float strength, float t)
+            {
+                Quaternion rot = Quaternion.LookRotation((aimTarget - origin).normalized, Vector3.up);
+                setOptical.Invoke(game, new object[] { right, true, origin, rot, strength, t });
+                refresh.Invoke(game, new object[] { 0.02f });
+            }
+
+            // 2. Right-hand bare-hand pointing + debounce + pinch-select + drag-release dispatch.
+            load.Invoke(game, new object[] { 1 });
+            refresh.Invoke(game, new object[] { 0f });
+            Physics.SyncTransforms();
+            var m1 = (MatchModel)modelField.GetValue(game);
+            Vector3 rightOrigin = new Vector3(0.22f, 1.38f, 0.48f);
+            Vector3 t0 = AimPos(FindTower(0));
+            Vector3 t1 = AimPos(FindTower(1));
+            OpticalStep(true, rightOrigin, t0, 0f, 1.00f); // enters optical mode, switch guard active until 1.25s
+            OpticalStep(true, rightOrigin, t0, 0.95f, 1.10f); // must be ignored during mode switch guard
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Mode-switch guard failed to suppress early pinch");
+            OpticalStep(true, rightOrigin, t0, 0f, 1.30f);
+            OpticalStep(true, rightOrigin, t0, 0.90f, 1.31f); // start pinch
+            OpticalStep(true, rightOrigin, t0, 0.90f, 1.33f); // only 20ms < 45ms debounce -> must NOT select yet
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Pinch debounce failed: triggered before 45ms");
+            OpticalStep(true, rightOrigin, t0, 0.90f, 1.37f); // >= 45ms -> selects tower 0
+            if ((int)selectedField.GetValue(game) != 1) throw new Exception("Right-hand pinch failed to select tower 0");
+            OpticalStep(true, rightOrigin, t1, 0.90f, 1.42f); // drag to tower 1 while holding pinch
+            OpticalStep(true, rightOrigin, t1, 0.10f, 1.44f); // release start
+            OpticalStep(true, rightOrigin, t1, 0.10f, 1.50f); // release confirmed -> dispatches!
+            if (m1.Orders != 1 || m1.Flights.Count != 1) throw new Exception("Right-hand drag-release dispatch failed");
+
+            // 3. Verify authentic Courier soldier meshes in FlightView (no crude cube fallback).
+            refresh.Invoke(game, new object[] { 0.05f });
+            var viewsObj = flightViewsField.GetValue(game);
+            int soldierMeshes = 0;
+            foreach (var mf in UnityEngine.Object.FindObjectsByType<MeshFilter>())
+                if (mf.sharedMesh != null && mf.sharedMesh.name.EndsWith("Courier")) soldierMeshes++;
+            if (soldierMeshes == 0) throw new Exception("Expected authentic Courier soldier meshes in active flight");
+
+            // 4. Left-hand bare-hand pinch + tracking-loss cancellation (must NOT dispatch).
+            load.Invoke(game, new object[] { 0 });
+            refresh.Invoke(game, new object[] { 0f });
+            Physics.SyncTransforms();
+            var m0 = (MatchModel)modelField.GetValue(game);
+            Vector3 leftOrigin = new Vector3(-0.22f, 1.38f, 0.48f);
+            Vector3 h0 = AimPos(FindTower(0));
+            Vector3 h5 = AimPos(FindTower(5));
+            OpticalStep(false, leftOrigin, h0, 0f, 2.00f);
+            OpticalStep(false, leftOrigin, h0, 0f, 2.30f);
+            OpticalStep(false, leftOrigin, h0, 0.95f, 2.31f);
+            OpticalStep(false, leftOrigin, h0, 0.95f, 2.37f);
+            if ((int)selectedField.GetValue(game) != 1) throw new Exception("Left-hand pinch failed to select Windport tower 0");
+            OpticalStep(false, leftOrigin, h5, 0.95f, 2.40f);
+            // Lose optical tracking while holding pinch over target tower 5!
+            setOptical.Invoke(game, new object[] { false, false, leftOrigin, Quaternion.identity, 0f, 2.45f });
+            if (m0.Orders != 0) throw new Exception("Brief optical tracking dropout misfired dispatch");
+            setOptical.Invoke(game, new object[] { false, false, leftOrigin, Quaternion.identity, 0f, 2.70f });
+            if (m0.Orders != 0) throw new Exception("Sustained optical tracking loss misfired dispatch");
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Optical tracking loss failed to cancel selection");
+            string cancelNotice = (string)noticeField.GetValue(game);
+            if (string.IsNullOrEmpty(cancelNotice) || !cancelNotice.Contains("跟踪丢失"))
+                throw new Exception("Optical tracking loss did not show Chinese cancel notice");
+
+            // 5. Controller-free full menu / level-select / pause / retry flow with bare hand.
+            void OpticalClick(Vector3 origin, InteractiveTarget target, ref float t)
+            {
+                Vector3 pos = AimPos(target);
+                OpticalStep(true, origin, pos, 0f, t); t += 0.03f;
+                OpticalStep(true, origin, pos, 0.95f, t); t += 0.06f;
+                OpticalStep(true, origin, pos, 0.95f, t); t += 0.04f;
+                OpticalStep(true, origin, pos, 0.05f, t); t += 0.06f;
+                OpticalStep(true, origin, pos, 0.05f, t); t += 0.25f;
+            }
+            float clk = 3.00f;
+            OpticalStep(true, rightOrigin, AimPos(FindButton("map")), 0f, clk); clk += 0.30f;
+            OpticalClick(rightOrigin, FindButton("map"), ref clk);
+            if (!(bool)menuField.GetValue(game)) throw new Exception("Bare-hand click on 选关 failed to open menu");
+            Physics.SyncTransforms();
+            OpticalClick(rightOrigin, FindMissionCard(2), ref clk);
+            if ((bool)menuField.GetValue(game)) throw new Exception("Bare-hand click on mission card failed to close menu");
+            var m2 = (MatchModel)modelField.GetValue(game);
+            if (m2.Mission != 2) throw new Exception("Bare-hand mission select loaded wrong mission: " + m2.Mission);
+            Physics.SyncTransforms();
+            OpticalClick(rightOrigin, FindButton("pause"), ref clk);
+            if (!(bool)pausedField.GetValue(game)) throw new Exception("Bare-hand click on 暂停 failed");
+            OpticalClick(rightOrigin, FindButton("pause"), ref clk);
+            if ((bool)pausedField.GetValue(game)) throw new Exception("Bare-hand click on 继续 failed");
+            OpticalClick(rightOrigin, FindButton("reset"), ref clk);
+            if (((MatchModel)modelField.GetValue(game)).Time != 0f) throw new Exception("Bare-hand click on 重开 failed");
+
+            // 6. Optical -> Controller switch guard & preserved controller gameplay (dispatch + two-hand grip grab).
+            setOptical.Invoke(game, new object[] { true, false, rightOrigin, Quaternion.identity, 0f, clk + 0.01f });
+            setOptical.Invoke(game, new object[] { true, false, rightOrigin, Quaternion.identity, 0f, clk + 0.30f });
+            clk += 0.35f;
+            load.Invoke(game, new object[] { 1 });
+            refresh.Invoke(game, new object[] { 0f });
+            Physics.SyncTransforms();
+            var mc = (MatchModel)modelField.GetValue(game);
+            Vector3 c0 = AimPos(FindTower(0));
+            Vector3 c1 = AimPos(FindTower(1));
+            Quaternion rot0 = Quaternion.LookRotation((c0 - rightOrigin).normalized, Vector3.up);
+            Quaternion rot1 = Quaternion.LookRotation((c1 - rightOrigin).normalized, Vector3.up);
+            // Switch from active optical hand straight to controller with trigger held -> must NOT phantom-click!
+            OpticalStep(true, rightOrigin, c0, 0f, clk); clk += 0.05f;
+            setController.Invoke(game, new object[] { true, true, rightOrigin, rot0, true, false, false, clk }); clk += 0.05f;
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Hand->Controller switch failed to prevent phantom trigger");
+            // After guard expires, normal controller trigger drag works identically.
+            clk += 0.30f;
+            setController.Invoke(game, new object[] { true, true, rightOrigin, rot0, false, false, false, clk }); clk += 0.02f;
+            setController.Invoke(game, new object[] { true, true, rightOrigin, rot0, true, false, false, clk }); clk += 0.02f;
+            setController.Invoke(game, new object[] { true, true, rightOrigin, rot1, false, false, false, clk }); clk += 0.02f;
+            if (mc.Orders != 1) throw new Exception("Controller drag-dispatch regression detected");
+            // Two-hand grip board move still works.
+            Transform board = (Transform)boardField.GetValue(game);
+            Vector3 beforeBoardPos = board.position;
+            Quaternion beforeBoardRot = board.rotation;
+            Vector3 beforeBoardScale = board.localScale;
+            setController.Invoke(game, new object[] { false, true, leftOrigin, Quaternion.identity, false, true, false, clk });
+            setController.Invoke(game, new object[] { true, true, rightOrigin, Quaternion.identity, false, true, false, clk }); clk += 0.02f;
+            setController.Invoke(game, new object[] { false, true, leftOrigin + Vector3.up * 0.1f, Quaternion.identity, false, true, false, clk });
+            setController.Invoke(game, new object[] { true, true, rightOrigin + Vector3.up * 0.1f, Quaternion.identity, false, true, false, clk }); clk += 0.02f;
+            if (Vector3.Distance(board.position, beforeBoardPos) < 0.05f) throw new Exception("Controller two-hand grip board grab regression");
+            // Release both hands cleanly and restore default board placement before preview snapshots.
+            setController.Invoke(game, new object[] { false, false, leftOrigin, Quaternion.identity, false, false, false, clk });
+            setController.Invoke(game, new object[] { true, false, rightOrigin, Quaternion.identity, false, false, false, clk });
+            board.position = beforeBoardPos;
+            board.rotation = beforeBoardRot;
+            board.localScale = beforeBoardScale;
+            clearTime.Invoke(game, null);
+            Debug.Log("All bare-hand, debounce, tracking-loss, controller-switch, menu, soldier-mesh, and Chinese glyph checks PASSED.");
         }
 
         static void Invoke(object target, string method)

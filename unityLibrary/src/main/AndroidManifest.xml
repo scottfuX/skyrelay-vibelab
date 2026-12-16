@@ -37,7 +37,10 @@
     <meta-data android:name="pxr.sdk.version_code" android:value="6032" />
     <meta-data android:name="use.pxr.sdk" android:value="2" />
     <meta-data android:name="pvr.sdk.version" android:value="Unity_OpenXR_6.3.2" />
+    <meta-data android:name="handtracking" android:value="1" />
     <meta-data android:name="controller" android:value="1" />
+    <meta-data android:name="Hand_Tracking_HighFrequency" android:value="0" />
     <meta-data android:name="pvr.app.splash" android:value="0" />
   </application>
+  <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
 </manifest>

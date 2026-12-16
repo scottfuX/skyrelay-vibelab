@@ -309,9 +309,9 @@ namespace Skyrelay
                 {
                     int index = hovered.Index;
                     var mode = menuTactical ? BattleGoal.For(index) : Objective.Conquer;
-                    Show(BattleGoal.Name(mode), $"{MatchModel.MissionName(index)}  ·  {DifficultyName(menuDifficulty)}  ·  点选开战");
+                    Show(BattleGoal.Name(mode), $"{MatchModel.MissionName(index)}  ·  {DifficultyName(menuDifficulty)}  ·  {(OpticalActive ? "捏合开战" : "点选开战")}");
                 }
-                else Show("航图", "左切规则  ·  右选难度  ·  再点关卡");
+                else Show("航图", OpticalActive ? "左切规则  ·  右选难度  ·  捏合关卡开战" : "左切规则  ·  右选难度  ·  再点关卡");
             }
             else if (Finished) Show(match.State == MatchState.Won ? "胜利" : "失守", $"用时 {match.Time:F1} 秒  ·  派兵 {match.Orders} 次");
             else if (paused) Show("暂停", "金格可派兵  ·  每 5 秒恢复一格");
@@ -324,7 +324,7 @@ namespace Skyrelay
                 foreach (var tower in match.Towers)
                     if (Selected(tower.Index)) { count++; units += tower.Units / 2; }
                 if (collecting) Show("多选", count == 0 ? "依次点蓝塔，再点敌塔或「定目标」" : $"{count} 塔 {units} 人  ·  增援请点「定目标」");
-                else Show(count > 1 ? "联军" : "派兵", $"{count} 塔 {units} 人  ·  指向目标预览航线");
+                else Show(count > 1 ? "联军" : "派兵", OpticalActive ? $"{count} 塔 {units} 人  ·  拖动到目标松开派兵" : $"{count} 塔 {units} 人  ·  指向目标预览航线");
             }
             else if (urgentTower >= 0)
             {
@@ -356,7 +356,7 @@ namespace Skyrelay
                 else if (t.Kind == TowerKind.Factory) Show("工坊", "出征小队每抵达 5 人，攻击多 1 点");
                 else Show(t.Port ? "港口" : "哨塔", "先选蓝塔，再点这里发起进攻");
             }
-            else if (match.State == MatchState.Ready) Show("出击", ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
+            else if (match.State == MatchState.Ready) Show("出击", OpticalActive ? "捏合蓝塔拖动松开派兵  ·  可点左下「多选」" : ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
             else if (match.Flights.Exists(f => f.Clash != null && f.Side == MatchModel.PlayerSide)) Show("拦截", "空中遭遇  ·  余兵将继续前进");
             else if (match.Goal.Site >= 0) Show(BattleGoal.Name(match.Goal.Type), match.Goal.Type == Objective.Relief ?
                 "援军抵达才计数  ·  击退围攻后获胜" : "金环标记目标  ·  多选可联合派兵");

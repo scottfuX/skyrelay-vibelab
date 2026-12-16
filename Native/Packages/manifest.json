@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.unity.xr.hands": "1.6.3",
     "com.bytedance.pico.xr": "https://github.com/Pico-Developer/PICO-Unity-SDK.git?path=/XR#main",
     "com.unity.inputsystem": "1.20.1",
     "com.unity.modules.accessibility": "1.0.0",

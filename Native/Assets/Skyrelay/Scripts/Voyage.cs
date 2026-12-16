@@ -138,6 +138,14 @@ namespace Skyrelay
         {
             dye.SetVector("_Dye", Factions[owner].linear);
             dye.SetFloat("_Flutter", flutter ? 1 : 0);
+            dye.SetFloat("_Stride", 0);
+            item.GetComponent<Renderer>().SetPropertyBlock(dye);
+        }
+
+        public void Stride(Transform item, float phase)
+        {
+            dye.SetFloat("_Flutter", 0);
+            dye.SetFloat("_Stride", phase);
             item.GetComponent<Renderer>().SetPropertyBlock(dye);
         }
 
