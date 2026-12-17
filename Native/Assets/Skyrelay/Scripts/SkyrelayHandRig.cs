@@ -1,0 +1,311 @@
+using System;
+using UnityEngine;
+using UnityEngine.XR.Hands;
+
+namespace Skyrelay
+{
+    // Lightweight, Enamel-shaded 26-joint articulated 3D hand visual for Giant Mode.
+    // Driven directly by XRHandSubsystem joints on PICO OpenXR with zero external texture dependencies.
+    sealed class SkyrelayHandRig : IDisposable
+    {
+        public const int JointCount = 26;
+
+        static readonly (int a, int b, float radius)[] Bones =
+        {
+            // Thumb
+            (0, 2, .0080f), (2, 3, .0076f), (3, 4, .0065f), (4, 5, .0054f),
+            // Index
+            (0, 6, .0070f), (6, 7, .0068f), (7, 8, .0058f), (8, 9, .0050f), (9, 10, .0043f),
+            // Middle
+            (0, 11, .0070f), (11, 12, .0070f), (12, 13, .0060f), (13, 14, .0051f), (14, 15, .0044f),
+            // Ring
+            (0, 16, .0066f), (16, 17, .0065f), (17, 18, .0055f), (18, 19, .0048f), (19, 20, .0041f),
+            // Little
+            (0, 21, .0060f), (21, 22, .0058f), (22, 23, .0048f), (23, 24, .0042f), (24, 25, .0037f),
+            // Knuckle arch across palm
+            (7, 12, .0062f), (12, 17, .0060f), (17, 22, .0056f),
+        };
+
+        static readonly float[] JointRadii =
+        {
+            .013f, .015f,                                    // 0 Wrist, 1 Palm
+            .0086f, .0078f, .0068f, .0058f,                  // 2..5 Thumb
+            .0074f, .0074f, .0062f, .0054f, .0050f,          // 6..10 Index
+            .0074f, .0076f, .0064f, .0056f, .0050f,          // 11..15 Middle
+            .0070f, .0070f, .0058f, .0052f, .0046f,          // 16..20 Ring
+            .0064f, .0064f, .0052f, .0046f, .0042f,          // 21..25 Little
+        };
+
+        static readonly int ThumbTipIdx = XRHandJointID.ThumbTip.ToIndex();
+        static readonly int IndexTipIdx = XRHandJointID.IndexTip.ToIndex();
+        static readonly int WristIdx = XRHandJointID.Wrist.ToIndex();
+        static readonly int PalmIdx = XRHandJointID.Palm.ToIndex();
+        static readonly int IndexProxIdx = XRHandJointID.IndexProximal.ToIndex();
+        static readonly int MiddleProxIdx = XRHandJointID.MiddleProximal.ToIndex();
+        static readonly int LittleProxIdx = XRHandJointID.LittleProximal.ToIndex();
+
+        readonly GameObject root;
+        readonly Transform[] jointNodes = new Transform[JointCount];
+        readonly Transform[] boneNodes = new Transform[Bones.Length];
+        readonly Transform palmPlate, wristCuff, thumbGlow, indexGlow;
+        readonly Material enamelSkin, enamelCuff, tipGlowMat, pinchGlowMat;
+        readonly Mesh jointMesh, boneMesh, palmMesh, cuffMesh;
+        readonly Vector3[] worldJoints = new Vector3[JointCount];
+        readonly bool[] jointValid = new bool[JointCount];
+
+        public bool Visible => root != null && root.activeSelf;
+        public Vector3 IndexTipWorld => worldJoints[IndexTipIdx];
+        public Vector3 ThumbTipWorld => worldJoints[ThumbTipIdx];
+        public Vector3 PinchCenterWorld => (worldJoints[IndexTipIdx] + worldJoints[ThumbTipIdx]) * 0.5f;
+        public Vector3 PalmWorld => worldJoints[PalmIdx];
+
+        public SkyrelayHandRig(Transform parent, string name, Color accent)
+        {
+            root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+
+            var enamelShader = Resources.Load<Shader>("Enamel");
+            enamelSkin = new Material(enamelShader);
+            enamelSkin.SetVector("_Sun", new Vector4(.92f, .86f, .76f));
+            enamelSkin.SetVector("_Fill", new Vector4(.48f, .60f, .76f));
+
+            enamelCuff = new Material(enamelShader);
+            enamelCuff.SetVector("_Sun", new Vector4(.90f, .82f, .68f));
+            enamelCuff.SetVector("_Fill", new Vector4(.38f, .52f, .72f));
+
+            tipGlowMat = Visuals.Unlit(accent);
+            pinchGlowMat = Visuals.Unlit(accent);
+
+            // Warm sunlit porcelain-ivory hand skin + deep royal commander cuff for contrast over both sky and rock.
+            Color skinBase = new Color(0.96f, 0.90f, 0.80f);
+            Color cuffBase = new Color(0.11f, 0.36f, 0.78f);
+
+            jointMesh = ColoredPrimitive(PrimitiveType.Sphere, skinBase);
+            boneMesh = ColoredPrimitive(PrimitiveType.Cylinder, skinBase);
+            palmMesh = ColoredPrimitive(PrimitiveType.Sphere, skinBase);
+            cuffMesh = ColoredPrimitive(PrimitiveType.Sphere, cuffBase);
+
+            for (int i = 0; i < JointCount; i++)
+            {
+                var node = Visuals.MeshObject("J" + i, jointMesh, root.transform, Vector3.zero, Vector3.one * (JointRadii[i] * 2f), enamelSkin);
+                jointNodes[i] = node.transform;
+            }
+            for (int i = 0; i < Bones.Length; i++)
+            {
+                var node = Visuals.MeshObject("B" + i, boneMesh, root.transform, Vector3.zero, Vector3.one, enamelSkin);
+                boneNodes[i] = node.transform;
+            }
+            palmPlate = Visuals.MeshObject("PalmPlate", palmMesh, root.transform, Vector3.zero, new Vector3(.068f, .016f, .068f), enamelSkin).transform;
+            wristCuff = Visuals.MeshObject("WristCuff", cuffMesh, root.transform, Vector3.zero, new Vector3(.052f, .012f, .036f), enamelCuff).transform;
+
+            thumbGlow = Visuals.Primitive(PrimitiveType.Sphere, "ThumbGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
+            RemoveCollider(thumbGlow);
+            indexGlow = Visuals.Primitive(PrimitiveType.Sphere, "IndexGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
+            RemoveCollider(indexGlow);
+
+            root.SetActive(false);
+        }
+
+        static void RemoveCollider(Transform t)
+        {
+            var c = t.GetComponent<Collider>();
+            if (c == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(c);
+            else UnityEngine.Object.DestroyImmediate(c);
+        }
+
+        static Mesh ColoredPrimitive(PrimitiveType type, Color linearOrSrgb)
+        {
+            var tmp = GameObject.CreatePrimitive(type);
+            var src = tmp.GetComponent<MeshFilter>().sharedMesh;
+            var mesh = UnityEngine.Object.Instantiate(src);
+            var cols = new Color[mesh.vertexCount];
+            Color c = linearOrSrgb.linear;
+            for (int i = 0; i < cols.Length; i++) cols[i] = c;
+            mesh.colors = cols;
+            mesh.UploadMeshData(true);
+            if (Application.isPlaying) UnityEngine.Object.Destroy(tmp);
+            else UnityEngine.Object.DestroyImmediate(tmp);
+            return mesh;
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (root != null && root.activeSelf != visible) root.SetActive(visible);
+        }
+
+        public bool UpdateFromXRHand(XRHand hand, Transform xrOrigin, float smoothFactor, bool hovering, bool pinching, float pinchStrength, Color baseAccent, Color activeMint, Color hoverGold)
+        {
+            if (!hand.isTracked)
+            {
+                SetVisible(false);
+                return false;
+            }
+            int validCount = 0;
+            for (int i = 0; i < JointCount; i++)
+            {
+                XRHandJoint joint = hand.GetJoint(XRHandJointIDUtility.FromIndex(i));
+                if (joint.TryGetPose(out Pose pose))
+                {
+                    Vector3 wp = xrOrigin ? xrOrigin.TransformPoint(pose.position) : pose.position;
+                    worldJoints[i] = jointValid[i] ? Vector3.Lerp(worldJoints[i], wp, smoothFactor) : wp;
+                    jointValid[i] = true;
+                    validCount++;
+                }
+                else
+                {
+                    jointValid[i] = false;
+                }
+            }
+            if (validCount < 8 || !jointValid[IndexTipIdx] || !jointValid[ThumbTipIdx])
+            {
+                SetVisible(false);
+                return false;
+            }
+            ApplyPoseToVisuals(hovering, pinching, pinchStrength, baseAccent, activeMint, hoverGold);
+            return true;
+        }
+
+        public void UpdateFromSyntheticPose(bool isRight, Vector3 pinchCenterWorld, Quaternion handRotWorld, float pinchStrength, bool hovering, bool pinching, Color baseAccent, Color activeMint, Color hoverGold)
+        {
+            BuildSyntheticJoints(isRight, pinchCenterWorld, handRotWorld, Mathf.Clamp01(pinchStrength), worldJoints);
+            for (int i = 0; i < JointCount; i++) jointValid[i] = true;
+            ApplyPoseToVisuals(hovering, pinching, pinchStrength, baseAccent, activeMint, hoverGold);
+        }
+
+        // Generates anatomically natural 26-joint world positions with thumb & index meeting at pinchCenterWorld.
+        public static void BuildSyntheticJoints(bool isRight, Vector3 pinchCenterWorld, Quaternion handRotWorld, float pinch, Vector3[] outWorld)
+        {
+            float s = isRight ? 1f : -1f; // +X = pinky side for right hand, -X = thumb side
+            float spread = Mathf.Lerp(0.022f, 0.004f, pinch);
+
+            // Local frame where (0,0,0) is midpoint between thumb & index tips; +Z points forward from wrist to fingertips, +Y is back of hand.
+            Vector3 L(float x, float y, float z) => pinchCenterWorld + handRotWorld * new Vector3(x * s, y, z);
+
+            // Wrist & Palm behind the pinch point
+            outWorld[0] = L(0.014f, 0.036f, -0.132f);   // Wrist
+            outWorld[1] = L(0.012f, 0.028f, -0.078f);   // Palm
+
+            // Thumb (curls inward toward pinchCenter)
+            outWorld[2] = L(-0.014f, 0.024f, -0.104f);  // ThumbMetacarpal
+            outWorld[3] = L(-0.028f, 0.010f, -0.068f);  // ThumbProximal
+            outWorld[4] = L(-0.020f, -0.004f, -0.030f); // ThumbDistal
+            outWorld[5] = L(-0.003f, -spread, 0.000f);  // ThumbTip
+
+            // Index finger (arches down to meet thumb tip)
+            outWorld[6] = L(-0.006f, 0.032f, -0.095f);  // IndexMetacarpal
+            outWorld[7] = L(-0.012f, 0.036f, -0.056f);  // IndexProximal
+            outWorld[8] = L(-0.010f, 0.032f, -0.026f);  // IndexIntermediate
+            outWorld[9] = L(-0.005f, 0.020f, -0.008f);  // IndexDistal
+            outWorld[10] = L(-0.002f, spread, 0.002f);  // IndexTip
+
+            // Middle finger (relaxed graceful arch)
+            outWorld[11] = L(0.010f, 0.033f, -0.094f);
+            outWorld[12] = L(0.012f, 0.038f, -0.054f);
+            outWorld[13] = L(0.013f, 0.035f, -0.018f);
+            outWorld[14] = L(0.014f, 0.022f, 0.006f);
+            outWorld[15] = L(0.015f, 0.006f, 0.018f);
+
+            // Ring finger
+            outWorld[16] = L(0.025f, 0.030f, -0.096f);
+            outWorld[17] = L(0.030f, 0.033f, -0.058f);
+            outWorld[18] = L(0.032f, 0.026f, -0.026f);
+            outWorld[19] = L(0.033f, 0.012f, -0.006f);
+            outWorld[20] = L(0.034f, -0.002f, 0.004f);
+
+            // Little finger
+            outWorld[21] = L(0.038f, 0.024f, -0.100f);
+            outWorld[22] = L(0.044f, 0.025f, -0.066f);
+            outWorld[23] = L(0.047f, 0.018f, -0.040f);
+            outWorld[24] = L(0.048f, 0.006f, -0.024f);
+            outWorld[25] = L(0.048f, -0.006f, -0.016f);
+        }
+
+        void ApplyPoseToVisuals(bool hovering, bool pinching, float pinchStrength, Color baseAccent, Color activeMint, Color hoverGold)
+        {
+            SetVisible(true);
+            for (int i = 0; i < JointCount; i++)
+            {
+                bool active = jointValid[i] && i != PalmIdx;
+                jointNodes[i].gameObject.SetActive(active);
+                if (active) jointNodes[i].position = worldJoints[i];
+            }
+
+            for (int i = 0; i < Bones.Length; i++)
+            {
+                var b = Bones[i];
+                bool ok = jointValid[b.a] && jointValid[b.b];
+                boneNodes[i].gameObject.SetActive(ok);
+                if (!ok) continue;
+                Vector3 pa = worldJoints[b.a];
+                Vector3 pb = worldJoints[b.b];
+                Vector3 delta = pb - pa;
+                float len = delta.magnitude;
+                if (len < 0.001f) { boneNodes[i].gameObject.SetActive(false); continue; }
+                boneNodes[i].position = (pa + pb) * 0.5f;
+                boneNodes[i].rotation = Quaternion.FromToRotation(Vector3.up, delta / len);
+                boneNodes[i].localScale = new Vector3(b.radius * 2f, len * 0.5f, b.radius * 2f);
+            }
+
+            // Sculpted palm & royal commander wrist cuff
+            if (jointValid[WristIdx] && jointValid[IndexProxIdx] && jointValid[MiddleProxIdx] && jointValid[LittleProxIdx])
+            {
+                Vector3 wrist = worldJoints[WristIdx];
+                Vector3 midK = worldJoints[MiddleProxIdx];
+                Vector3 idxK = worldJoints[IndexProxIdx];
+                Vector3 litK = worldJoints[LittleProxIdx];
+                Vector3 fwd = (midK - wrist).normalized;
+                Vector3 across = (litK - idxK).normalized;
+                Vector3 normal = Vector3.Cross(fwd, across);
+                if (normal.sqrMagnitude < 0.0001f) normal = Vector3.up;
+                else normal.Normalize();
+                Quaternion palmRot = Quaternion.LookRotation(fwd, normal);
+                Vector3 palmPos = jointValid[PalmIdx] ? worldJoints[PalmIdx] : (wrist + midK) * 0.5f;
+                float palmLen = Vector3.Distance(wrist, midK) * 0.92f;
+                float palmWid = Vector3.Distance(idxK, litK) * 1.18f;
+                palmPlate.gameObject.SetActive(true);
+                palmPlate.position = palmPos;
+                palmPlate.rotation = palmRot;
+                palmPlate.localScale = new Vector3(Mathf.Clamp(palmWid, .048f, .086f), .019f, Mathf.Clamp(palmLen, .052f, .092f));
+
+                wristCuff.gameObject.SetActive(true);
+                wristCuff.position = wrist - fwd * 0.008f;
+                wristCuff.rotation = palmRot;
+                wristCuff.localScale = new Vector3(.044f, .024f, .018f);
+            }
+            else
+            {
+                palmPlate.gameObject.SetActive(false);
+                wristCuff.gameObject.SetActive(false);
+            }
+
+            // Fingertip glow caps on Thumb & Index: subtle idle glow, bright gold/cyan on hover, crisp Mint on pinch!
+            Color glowCol = pinching ? activeMint : hovering ? Color.Lerp(hoverGold, activeMint, pinchStrength * 0.6f) : Color.Lerp(baseAccent, hoverGold, pinchStrength * 0.5f);
+            tipGlowMat.color = glowCol;
+            float tipScale = pinching ? .0155f : hovering ? .0165f : .0135f;
+            thumbGlow.position = worldJoints[ThumbTipIdx];
+            thumbGlow.localScale = Vector3.one * tipScale;
+            indexGlow.position = worldJoints[IndexTipIdx];
+            indexGlow.localScale = Vector3.one * tipScale;
+        }
+
+        public void Dispose()
+        {
+            void Drop(UnityEngine.Object obj)
+            {
+                if (obj == null) return;
+                if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+                else UnityEngine.Object.DestroyImmediate(obj);
+            }
+            Drop(enamelSkin);
+            Drop(enamelCuff);
+            Drop(tipGlowMat);
+            Drop(pinchGlowMat);
+            Drop(jointMesh);
+            Drop(boneMesh);
+            Drop(palmMesh);
+            Drop(cuffMesh);
+            Drop(root);
+        }
+    }
+}
