@@ -15,19 +15,21 @@ namespace Skyrelay
         BillboardText actionText, scoreText, goalText, blueScore, redScore;
         Transform goalFill;
         MeshFilter actionPlate;
-        AudioClip alertClip;
         Front[] fronts;
         DispatchPreview preview;
         int scoreKey, urgentTower = -1;
         float nextAlert, noticeUntil;
         string notice;
         bool Finished => match.State == MatchState.Won || match.State == MatchState.Lost;
-        bool Aiming => selected != 0 && hoverTower >= 0 && !Selected(hoverTower) &&
-            !(collecting && match.Towers[hoverTower].Owner == MatchModel.PlayerSide);
+        bool MultiRallyReinforce => OpticalActive && !collecting && CountBits(selected) >= 2 &&
+            hoverTower >= 0 && Selected(hoverTower) && match.Towers[hoverTower].Owner == MatchModel.PlayerSide &&
+            (IsDraggingTower(leftHand) || IsDraggingTower(rightHand));
+        bool Aiming => selected != 0 && hoverTower >= 0 && ((!Selected(hoverTower) &&
+            !(collecting && match.Towers[hoverTower].Owner == MatchModel.PlayerSide)) || MultiRallyReinforce);
         static string DifficultyName(Difficulty value) => value switch
         {
-            Difficulty.Scout => "轻松",
-            Difficulty.Admiral => "强敌",
+            Difficulty.Scout => "休闲",
+            Difficulty.Admiral => "激战",
             _ => "标准"
         };
 
@@ -94,24 +96,31 @@ namespace Skyrelay
             var front = fronts[tower.Index];
             bool siege = tower.SiegeUntil > 0;
             bool threat = ours && !Finished && (siege || front.Incoming > 0);
+            bool critical = threat && ((siege && front.Attack >= tower.Units) ||
+                (front.Incoming > 0 && front.Incoming + front.Attack >= tower.Units) ||
+                (front.Incoming >= 6 && tower.Units <= 10));
             bool contested = !ours && !Finished && (front.OwnAttack > 0 || front.Friendly > 0) && front.EnemyWave > 0;
+            view.CriticalDanger = critical;
             if (threat || contested)
             {
                 bool defending = urgentTower >= 0 && match.Towers[urgentTower].Owner == MatchModel.PlayerSide;
-                if (urgentTower < 0 || (ours != defending ? ours : front.Deadline < fronts[urgentTower].Deadline))
+                bool urgentCrit = urgentTower >= 0 && urgentTower < towerViews.Count && towerViews[urgentTower].CriticalDanger;
+                if (urgentTower < 0 ||
+                    (critical != urgentCrit ? critical : ours != defending ? ours : front.Deadline < fronts[urgentTower].Deadline))
                     urgentTower = tower.Index;
-                if (!view.Warned && match.Time >= nextAlert)
+                if ((!view.Warned || critical) && match.Time >= nextAlert)
                 {
-                    Play(alertClip);
-                    Pulse(activeHand ?? rightHand, .23f);
-                    nextAlert = match.Time + 1.2f;
+                    battleAudio?.PlayDangerAlarm(view.Root.transform.position, clock);
+                    Pulse(activeHand ?? rightHand, critical ? .32f : .23f);
+                    nextAlert = match.Time + (critical ? 2.2f : 1.5f);
                 }
             }
             view.Warned = threat || contested;
             bool focus = Aiming && tower.Index == hoverTower;
-            bool blocked = Aiming && preview.Routes > 0 && Selected(tower.Index) && routes[tower.Index].Sent == 0;
+            bool blocked = Aiming && preview.Routes > 0 && Selected(tower.Index) && routes[tower.Index].Sent == 0 && tower.Index != hoverTower;
             bool objective = tower.Index == match.Goal.Site;
-            view.Signal.gameObject.SetActive(!Finished && (siege || view.Warned || focus || blocked || objective));
+            bool inspired = ours && !Finished && tower.InspireUntil > match.Time;
+            view.Signal.gameObject.SetActive(!Finished && (siege || view.Warned || focus || blocked || objective || inspired));
             if (!view.Signal.gameObject.activeSelf)
             {
                 view.SignalBounds = default;
@@ -129,19 +138,25 @@ namespace Skyrelay
                 else if (threat)
                     Signal(view, OnTime(front) ? "能赶上" : $"晚 {preview.Duration - front.Deadline:F1}s",
                         OnTime(front) ? "action" : "alert");
+                else if (preview.Routes > 1)
+                    Signal(view, $"{(ours ? "合援" : "合围")} {preview.Power} · {preview.Duration:F1}s", ours ? "action" : "navy");
                 else
                     Signal(view, $"{(ours ? "援" : "攻")} {preview.Power}  {preview.Duration:F1}s", ours ? "action" : "navy");
             }
             else if (contested)
                 Signal(view, $"来袭 {front.EnemyWave}", "alert");
             else if (siege)
-                Signal(view, $"攻 {front.Attack}  {front.Deadline:F1}s", ours ? "alert" : "navy");
+                Signal(view, $"{(critical ? "危城" : "攻")} {front.Attack}  {front.Deadline:F1}s", ours ? "alert" : "navy");
             else if (blocked && !threat)
                 Signal(view, "留守", "alert");
+            else if (critical)
+                Signal(view, $"危城 {front.Incoming}", "alert");
             else if (threat)
                 Signal(view, $"来袭 {front.Incoming}", "alert");
-            else
+            else if (objective)
                 Signal(view, BattleGoal.Name(match.Goal.Type), "objectivePin");
+            else
+                Signal(view, "破城鼓舞", "action");
             if (siege)
             {
                 float duration = tower.Owner == 0 ? MatchModel.NeutralSeconds : MatchModel.SiegeSeconds;
@@ -162,7 +177,8 @@ namespace Skyrelay
             if (view.SignalPlate.sharedMesh != deck[background]) view.SignalPlate.sharedMesh = deck[background];
             if (view.Signal.text == label) return;
             view.Signal.text = label;
-            view.SignalPlate.transform.localScale = new Vector3(label.Length == 2 ? 1.18f : 1.98f, .574f, 1);
+            float w = label.Length == 2 ? 1.18f : label.Length >= 11 ? 2.24f : 1.98f;
+            view.SignalPlate.transform.localScale = new Vector3(w, .574f, 1);
         }
 
         // Compare angular extents from the centre eye so both eyes see the same placement.
@@ -324,13 +340,16 @@ namespace Skyrelay
                 foreach (var tower in match.Towers)
                     if (Selected(tower.Index)) { count++; units += tower.Units / 2; }
                 if (collecting) Show("多选", count == 0 ? "依次点蓝塔，再点敌塔或「定目标」" : $"{count} 塔 {units} 人  ·  增援请点「定目标」");
-                else Show(count > 1 ? "联军" : "派兵", OpticalActive ? $"{count} 塔 {units} 人  ·  拖到目标塔松开派兵，空处松开取消" : $"{count} 塔 {units} 人  ·  指向目标预览航线");
+                else if (OpticalActive && count > 1) Show("合围", $"连携 {count} 塔 {units} 人  ·  继续划过蓝塔或拖向目标松开");
+                else Show(count > 1 ? "联军" : "派兵", OpticalActive ? $"{count} 塔 {units} 人  ·  划过友塔合围，拖到目标松开" : $"{count} 塔 {units} 人  ·  指向目标预览航线");
             }
             else if (urgentTower >= 0)
             {
                 var t = match.Towers[urgentTower];
                 var front = fronts[urgentTower];
+                bool crit = urgentTower < towerViews.Count && towerViews[urgentTower].CriticalDanger;
                 if (t.Owner != MatchModel.PlayerSide) Show("争夺", $"敌军 {front.EnemyWave} 人正赶往同一据点", true);
+                else if (crit) Show("危城", $"危城告急  ·  敌军 {Mathf.Max(front.Incoming, front.Attack)} 人扑向薄弱据点，速援！", true);
                 else if (t.SiegeUntil > 0) Show("守城", $"攻 {front.Attack}  /  守 {t.Units}  ·  剩 {front.Deadline:F1} 秒", true);
                 else Show("来袭", $"敌军 {front.Incoming} 人  ·  约 {front.FirstArrival:F1} 秒后抵达", true);
             }
@@ -356,7 +375,7 @@ namespace Skyrelay
                 else if (t.Kind == TowerKind.Factory) Show("工坊", "出征小队每抵达 5 人，攻击多 1 点");
                 else Show(t.Port ? "港口" : "哨塔", "先选蓝塔，再点这里发起进攻");
             }
-            else if (match.State == MatchState.Ready) Show("出击", OpticalActive ? "直接在蓝塔上捏合拖到目标派兵  ·  双手空捏移缩放沙盘" : ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
+            else if (match.State == MatchState.Ready) Show("出击", OpticalActive ? "捏住蓝塔划过友塔合围，拖到目标松开  ·  双手空捏移缩放" : ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
             else if (match.Flights.Exists(f => f.Clash != null && f.Side == MatchModel.PlayerSide)) Show("拦截", "空中遭遇  ·  余兵将继续前进");
             else if (match.Goal.Site >= 0) Show(BattleGoal.Name(match.Goal.Type), match.Goal.Type == Objective.Relief ?
                 "援军抵达才计数  ·  击退围攻后获胜" : "金环标记目标  ·  多选可联合派兵");
@@ -382,7 +401,10 @@ namespace Skyrelay
             {
                 var extra = preview.Sent > preview.Arriving ? $"损 {preview.Sent - preview.Arriving}" :
                     front.Friendly > 0 ? $"在途 {front.Friendly}" : $"{preview.Duration:F1} 秒";
-                Show(preview.Routes > 1 ? $"{preview.Routes} 队" : friendly ? "增援" : "进攻", $"发 {preview.Sent}  ·  预计到 {preview.Arriving}  ·  {extra}");
+                if (preview.Routes > 1)
+                    Show(friendly ? "合援" : "合围", $"{preview.Routes} 塔共 {preview.Power}  ·  预计 {preview.Duration:F1} 秒");
+                else
+                    Show(friendly ? "增援" : "进攻", $"发 {preview.Sent}  ·  预计到 {preview.Arriving}  ·  {extra}");
             }
         }
 

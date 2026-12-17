@@ -38,6 +38,8 @@ namespace Skyrelay
         public float Recharge;
         public float Growth;
         public float SiegeUntil;
+        public float InspireUntil;
+        public float LastPlayerDispatchTime = -100f;
     }
 
     public sealed class ClashState
@@ -80,6 +82,7 @@ namespace Skyrelay
         public const int DispatchLimit = 2;
         public const float DispatchSeconds = 5f;
         public const float SiegeSeconds = 4f;
+        public const float InspireSeconds = 4f;
         public const float NeutralSeconds = 2.4f;
         public const float ClashSeconds = 0.9f;
         public const float ContactDistance = 0.65f;
@@ -92,6 +95,8 @@ namespace Skyrelay
         public float Time;
         public int Orders;
         public event Action<Vector3, int, ImpactKind> Impact;
+        public event Action<int, int, ImpactKind> TowerImpact;
+        public event Action<Vector3> AirClash;
 
         readonly List<ClashState> clashes = new List<ClashState>();
         float aiTime;
@@ -343,7 +348,11 @@ namespace Skyrelay
             if (Path(from,to).blocked || !CanDispatch(from, side)) return false;
             bool opening = State == MatchState.Ready;
             State = MatchState.Playing;
-            if (side == PlayerSide) Orders++;
+            if (side == PlayerSide)
+            {
+                Orders++;
+                tower.LastPlayerDispatchTime = Time;
+            }
             if (tower.Dispatches == DispatchLimit) tower.Recharge = DispatchSeconds;
             tower.Dispatches--;
             int units = tower.Units / 2;
@@ -392,7 +401,9 @@ namespace Skyrelay
                     }
                 }
                 int before = Rank(tower);
-                float speed = Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : 0.66f + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1));
+                bool inspired = tower.Owner == PlayerSide && tower.InspireUntil > Time && tower.SiegeUntil <= 0f;
+                float inspireBoost = inspired ? 1.35f : 1f;
+                float speed = (Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : 0.66f + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1))) * inspireBoost;
                 tower.Growth += dt * (tower.Kind == TowerKind.Beacon ? 2f : 1f) * speed;
                 int produced = Mathf.FloorToInt(tower.Growth + 0.000001f);
                 tower.Growth = Math.Max(0f, tower.Growth - produced);
@@ -434,7 +445,12 @@ namespace Skyrelay
             {
                 for (int side = 2; side < attackBySide.Length; side++)
                     if ((enemies & (1 << side)) != 0) Think(side);
-                aiTime = Mission == 0 ? 2.7f : Math.Max(2.8f, 5.5f - Mission * 0.115f);
+                aiTime = Mission == 0 ? 2.7f : DifficultyLevel switch
+                {
+                    Difficulty.Scout => Math.Max(3.4f, 6.0f - Mission * 0.10f),
+                    Difficulty.Admiral => Math.Max(1.9f, 3.9f - Mission * 0.09f),
+                    _ => Math.Max(2.2f, 4.5f - Mission * 0.10f)
+                };
             }
         }
 
@@ -463,10 +479,12 @@ namespace Skyrelay
                 target.Units += flight.Units;
                 Goal.Reinforce(flight);
                 Impact?.Invoke(GroundPosition(target), flight.Side, ImpactKind.Aid);
+                TowerImpact?.Invoke(target.Index, flight.Side, ImpactKind.Aid);
                 return false;
             }
             if (target.SiegeUntil <= 0f) target.SiegeUntil = Time + (target.Owner == 0 ? NeutralSeconds : SiegeSeconds);
             Impact?.Invoke(flight.Position, flight.Side, ImpactKind.Contact);
+            TowerImpact?.Invoke(target.Index, flight.Side, ImpactKind.Contact);
             flight.Arrived = true;
             return true;
         }
@@ -481,7 +499,9 @@ namespace Skyrelay
                 {
                     FlightState b = Flights[j];
                     if (!b.Airborne || b.Clash != null || a.Side == b.Side) continue;
-                    if ((a.Position - b.Position).sqrMagnitude > ContactDistance * ContactDistance) continue;
+                    bool sameLaneCross = a.From == b.To && a.To == b.From &&
+                        a.Progress + b.Progress >= 0.94f && a.Progress + b.Progress <= 1.08f;
+                    if (!sameLaneCross && (a.Position - b.Position).sqrMagnitude > ContactDistance * ContactDistance) continue;
                     ClashState clash = new ClashState
                     {
                         Position = (a.Position + b.Position) * 0.5f,
@@ -491,6 +511,7 @@ namespace Skyrelay
                     b.Clash = clash;
                     clashes.Add(clash);
                     Impact?.Invoke(clash.Position, a.Side, ImpactKind.Contact);
+                    AirClash?.Invoke(clash.Position);
                     break;
                 }
             }
@@ -549,7 +570,9 @@ namespace Skyrelay
                 defender.Growth = 0f;
                 defender.Dispatches = 0;
                 defender.Recharge = DispatchSeconds;
+                defender.InspireUntil = owner == PlayerSide ? Time + InspireSeconds : 0f;
                 Impact?.Invoke(GroundPosition(defender), owner, ImpactKind.Capture);
+                TowerImpact?.Invoke(defender.Index, owner, ImpactKind.Capture);
             }
             defender.Units = units;
             defender.SiegeUntil = 0f;
@@ -646,6 +669,8 @@ namespace Skyrelay
                             continue;
                     }
                     score += Priority(b, side, preview);
+                    if (DifficultyLevel != Difficulty.Scout && b.Owner != side && a.Units >= Mathf.CeilToInt(a.MaxUnits * 0.80f))
+                        score += 4.5f;
                     if (score > best)
                     {
                         best = score;
@@ -662,7 +687,10 @@ namespace Skyrelay
             {
                 bool full = false;
                 foreach (var t in Towers)
-                    if ((sources & (1 << t.Index)) != 0 && t.Units >= t.MaxUnits) full = true;
+                {
+                    int capTrigger = DifficultyLevel == Difficulty.Scout ? t.MaxUnits : Mathf.CeilToInt(t.MaxUnits * 0.82f);
+                    if ((sources & (1 << t.Index)) != 0 && t.Units >= capTrigger) full = true;
+                }
                 if (!full) return;
             }
             SendGroup(sources, bestTo, side);

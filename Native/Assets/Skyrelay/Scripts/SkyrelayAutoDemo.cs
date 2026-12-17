@@ -139,7 +139,11 @@ namespace Skyrelay
 
             if (bestTarget < 0 || bestMask == 0) return false;
             int sent = match.SendGroup(bestMask, bestTarget, MatchModel.PlayerSide);
-            if (sent > 0) Play(sendClip);
+            if (sent > 0)
+            {
+                Vector3 pos = bestTarget >= 0 && bestTarget < towerViews.Count ? towerViews[bestTarget].Root.transform.position : boardRoot.position;
+                battleAudio?.PlayDispatch(sent, pos);
+            }
             return sent > 0;
         }
     }

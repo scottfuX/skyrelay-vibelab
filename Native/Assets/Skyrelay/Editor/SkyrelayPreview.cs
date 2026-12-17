@@ -304,8 +304,54 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("GiantHand-DragDispatch-LocalUnity.png");
 
-            // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
+            // Shot 3 (0.2.4 Monarch): One-stroke multi-tower rally on Twin Harbor (Mission 2) — pinch blue tower 0, sweep blue tower 1, drag simultaneous golden arcs to red tower 3 (ZERO laser beam!).
             setDirect.Invoke(game, new object[] { true, false, portTowerTop, dragHandRot, 0f, 20.70f });
+            load.Invoke(game, new object[] { 2 });
+            var mRally = (MatchModel)model.GetValue(game);
+            mRally.Towers[0].Units = 24;
+            mRally.Towers[1].Units = 22;
+            mRally.Towers[3].Units = 16;
+            refresh.Invoke(game, new object[] { 0.02f });
+            Physics.SyncTransforms();
+            targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
+            Vector3 m2T0 = Tower(0).transform.position + boardT.up * (1.10f * boardT.lossyScale.x);
+            Vector3 m2T1 = Tower(1).transform.position + boardT.up * (1.10f * boardT.lossyScale.x);
+            Vector3 m2T3 = Tower(3).transform.position + boardT.up * (1.12f * boardT.lossyScale.x);
+            Quaternion rallyHandRot = Quaternion.Euler(22f, -14f, -10f);
+            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.05f, 21.00f });
+            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.05f, 21.30f });
+            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.96f, 21.32f });
+            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.96f, 21.38f }); // selects tower 0
+            setDirect.Invoke(game, new object[] { true, true, m2T1, hoverHandRot, 0.96f, 21.44f }); // one-stroke sweeps tower 1 into rally!
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.95f, 21.52f }); // drags BOTH towers to red tower 3
+            refresh.Invoke(game, new object[] { 0.02f });
+            Snapshot("Monarch-MultiRally-LocalUnity.png");
+
+            // Shot 4 (0.2.4 Monarch): Capture shockwave burst + surging legion + 3D floating Victory Next-Stage Medallion ("继续征战 · 下一城") in Giant Mode!
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.55f });
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.62f }); // release dispatches both!
+            mRally.Tick(0.6f);
+            refresh.Invoke(game, new object[] { 0.05f });
+            // Trigger final capture on tower 3 & 2 so victory medallion + fresh capture shockwave appear together in frame.
+            mRally.Towers[2].Owner = 1;
+            mRally.Towers[2].Units = 26;
+            mRally.Towers[2].InspireUntil = mRally.Time + MatchModel.InspireSeconds;
+            mRally.Towers[3].Units = 4;
+            mRally.Tick(5.8f);
+            refresh.Invoke(game, new object[] { 0.16f });
+            // Trigger a fresh celebratory capture shockwave at tower 3 and pose open hand approaching the 3D medallion cleanly.
+            var fxField = typeof(SkyrelayGame).GetField("effects", fields).GetValue(game);
+            var burstMethod = fxField.GetType().GetMethod("Burst");
+            var t3State = mRally.Towers[3];
+            burstMethod.Invoke(fxField, new object[] { new Vector3(t3State.Position.x, t3State.Height, t3State.Position.y), 1, ImpactKind.Capture });
+            GameObject medObj = (GameObject)typeof(SkyrelayGame).GetField("medallionRoot", fields).GetValue(game);
+            Vector3 medHover = medObj.transform.position + camera.transform.right * 0.155f - camera.transform.forward * 0.055f - camera.transform.up * 0.060f;
+            setDirect.Invoke(game, new object[] { true, true, medHover, Quaternion.Euler(14f, -24f, -8f), 0.06f, 21.80f });
+            refresh.Invoke(game, new object[] { 0.18f });
+            Snapshot("Monarch-CaptureJuice-LocalUnity.png");
+
+            // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
+            setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.10f });
             clearTime.Invoke(game, null);
             boardT.position = savedBoardPos;
             boardT.rotation = savedBoardRot;
@@ -386,9 +432,21 @@ namespace Skyrelay.EditorTools
             var glyphsDict = glyphsField.GetValue(deck);
             var containsKey = glyphsDict.GetType().GetMethod("ContainsKey");
             string[] mustRender = {
-                "巨人裸手  ·  直接在蓝塔上捏合，拖到目标塔松开派兵",
-                "直接在蓝塔上捏合拖到目标派兵  ·  双手空捏移缩放沙盘",
-                "拖到目标塔松开派兵，空处松开取消",
+                "巨人裸手  ·  捏住蓝塔划过友塔合围，拖到目标松开派兵",
+                "捏住蓝塔划过友塔合围，拖到目标松开  ·  双手空捏移缩放",
+                "连携 2 塔 24 人  ·  继续划过蓝塔或拖向目标松开",
+                "合围 36 · 2.4s",
+                "合援 36 · 2.4s",
+                "2 塔共 36  ·  预计 2.4 秒",
+                "破城鼓舞",
+                "危城",
+                "危城告急  ·  敌军 18 人扑向薄弱据点，速援！",
+                "继续征战 · 下一城",
+                "凯旋归港 · 风汐港",
+                "重整旗鼓 · 再战一局",
+                "轻戳或捏合立即开战",
+                "轻戳或捏合再战一局",
+                "休闲", "标准", "激战",
                 "食指轻戳或捏合  ·  左切规则，右选难度，选关开战",
                 "轻戳或捏合开战",
                 "已切换手柄  ·  扳机派兵，双手握持调沙盘",
@@ -568,6 +626,123 @@ namespace Skyrelay.EditorTools
             DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.06f;
             DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.04f;
             if ((bool)grabbingField.GetValue(game)) throw new Exception("Releasing two-hand empty pinch failed to exit grab");
+
+            // 8b. Verify 0.2.4 Monarch features: One-Stroke Multi-Tower Rally, Friendly Self-Reinforce Rally, Empty-Air Multi Cancel,
+            // Capture Inspire Buff, Swarm Size Scaling, Critical Danger Red Alert, Mid-Air Clash, Smart Window/Focus AI, and 3D Medallion Poke!
+            load.Invoke(game, new object[] { 2 });
+            refresh.Invoke(game, new object[] { 0f });
+            var m2 = (MatchModel)modelField.GetValue(game);
+            Vector3 m2t0 = TowerTouch(0);
+            Vector3 m2t1 = TowerTouch(1);
+            Vector3 m2t3 = TowerTouch(3);
+            Vector3 emptyAir2 = board.position + Vector3.up * 0.24f;
+            // Release left optical hand first
+            setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.01f });
+            clk += 0.30f;
+            // (a) One-stroke rally: pinch tower 0 -> sweep tower 1 -> drag to enemy tower 3 -> release dispatches BOTH simultaneously!
+            DirectStep(true, m2t0, 0f, clk); clk += 0.05f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
+            if ((int)selectedField.GetValue(game) != (1 << 0)) throw new Exception("Monarch rally failed to select initial tower 0");
+            DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f;
+            if ((int)selectedField.GetValue(game) != ((1 << 0) | (1 << 1))) throw new Exception("One-stroke sweep failed to rally tower 1");
+            DirectStep(true, m2t3, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, m2t3, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, m2t3, 0.04f, clk); clk += 0.04f;
+            if (m2.Orders != 2 || m2.Flights.Count != 2) throw new Exception("One-stroke multi-tower rally failed to dispatch both towers simultaneously");
+
+            // (b) One-stroke multi-rally released on friendly tower reinforces it; released in empty air cancels cleanly!
+            load.Invoke(game, new object[] { 2 });
+            refresh.Invoke(game, new object[] { 0f });
+            var m2b = (MatchModel)modelField.GetValue(game);
+            DirectStep(true, m2t0, 0f, clk); clk += 0.04f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f; // rallied {0, 1}
+            DirectStep(true, emptyAir2, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.04f;
+            if (m2b.Orders != 0 || (int)selectedField.GetValue(game) != 0) throw new Exception("One-stroke multi-rally release in empty air did not cancel cleanly");
+            // Now rally {0, 1} and release ON friendly tower 1 -> tower 0 reinforces tower 1!
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, m2t1, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, m2t1, 0.04f, clk); clk += 0.04f;
+            if (m2b.Orders != 1 || m2b.Flights.Count != 1 || m2b.Flights[0].From != 0 || m2b.Flights[0].To != 1)
+                throw new Exception("One-stroke multi-rally release on friendly tower failed to reinforce it");
+
+            // (c) Verify SquadSize swarm density scaling (3 / 5 / 7 / 9 soldiers) & capture InspireUntil buff.
+            var squadSizeMethod = typeof(SkyrelayGame).GetMethod("SquadSize", BindingFlags.Static | BindingFlags.NonPublic);
+            if ((int)squadSizeMethod.Invoke(null, new object[] { 3 }) != 3 ||
+                (int)squadSizeMethod.Invoke(null, new object[] { 8 }) != 5 ||
+                (int)squadSizeMethod.Invoke(null, new object[] { 18 }) != 7 ||
+                (int)squadSizeMethod.Invoke(null, new object[] { 26 }) != 9)
+                throw new Exception("Troop swarm formation scaling (3/5/7/9) mismatch");
+
+            // Capture InspireUntil morale boost check + 3D Victory Medallion direct finger poke -> advances to next stage!
+            load.Invoke(game, new object[] { 1 });
+            refresh.Invoke(game, new object[] { 0f });
+            var mInsp = (MatchModel)modelField.GetValue(game);
+            mInsp.Send(0, 1, 1);
+            mInsp.Tick(6.5f);
+            if (mInsp.State != MatchState.Won || mInsp.Towers[1].InspireUntil <= mInsp.Time - 4.1f)
+                throw new Exception("Tutorial capture failed to grant victory or InspireUntil morale buff");
+            refresh.Invoke(game, new object[] { 0.4f });
+            var medRoot = (GameObject)typeof(SkyrelayGame).GetField("medallionRoot", flags).GetValue(game);
+            if (medRoot == null || !medRoot.activeInHierarchy) throw new Exception("3D Victory Medallion failed to appear on win");
+            DirectPoke(medRoot.GetComponent<InteractiveTarget>());
+            if (((MatchModel)modelField.GetValue(game)).Mission != 2) throw new Exception("Direct index-finger poke on 3D Victory Medallion failed to enter next mission");
+
+            // (d) Mid-air head-on troop clash on same lane + Critical Danger red alert check!
+            load.Invoke(game, new object[] { 2 });
+            refresh.Invoke(game, new object[] { 0f });
+            var mClash = (MatchModel)modelField.GetValue(game);
+            mClash.Towers[0].Units = 20;
+            mClash.Towers[3].Units = 12;
+            mClash.Send(0, 3, 1);
+            mClash.Send(3, 0, 2);
+            bool sawClash = false;
+            for (int step = 0; step < 30; step++)
+            {
+                mClash.Tick(0.1f);
+                if (mClash.Flights.Exists(f => f.Clash != null)) { sawClash = true; break; }
+            }
+            if (!sawClash) throw new Exception("Head-on flights on same lane failed to engage mid-air clash");
+            mClash.Tick(1.2f);
+            if (mClash.Flights.Count != 1 || mClash.Flights[0].Side != 1 || mClash.Flights[0].Units != 4)
+                throw new Exception("Mid-air clash survivor math mismatch");
+
+            // Critical danger alert when heavy red wave rushes weak blue tower:
+            var mCrit = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mCrit.Towers[0].Units = 4;
+            mCrit.Towers[3].Units = 24;
+            mCrit.Send(3, 0, 2);
+            modelField.SetValue(game, mCrit);
+            refresh.Invoke(game, new object[] { 0.05f });
+            var viewsList = (System.Collections.IList)typeof(SkyrelayGame).GetField("towerViews", flags).GetValue(game);
+            bool critFlag = (bool)viewsList[0].GetType().GetField("CriticalDanger").GetValue(viewsList[0]);
+            if (!critFlag) throw new Exception("CriticalDanger red alert failed to trigger on threatened weak player tower");
+
+            // (e) Smart AI checks: Captain punishes recently emptied player tower & coordinates two-tower focus fire!
+            var aiWin = new MatchModel(3, Difficulty.Captain) { State = MatchState.Playing };
+            aiWin.Towers[0].Owner = 1; aiWin.Towers[0].Units = 16; // player tower 0
+            aiWin.Towers[1].Owner = 1; aiWin.Towers[1].Units = 30; // strong player tower 1
+            aiWin.Towers[2].Owner = 2; aiWin.Towers[2].Units = 20;
+            aiWin.Towers[3].Owner = 2; aiWin.Towers[3].Units = 20;
+            aiWin.Send(0, 1, 1); // player empties tower 0 (now 8 units, just dispatched!)
+            aiWin.Tick(1.1f);
+            if (!aiWin.Flights.Exists(f => f.Side == 2 && f.To == 0))
+                throw new Exception("Captain AI failed to punish player's recently emptied frontline tower");
+            // Two-tower focus fire on Captain when single tower is insufficient (defenders=18, each red sends 11 -> 22 > 18):
+            var aiFocus = new MatchModel(3, Difficulty.Captain) { State = MatchState.Playing };
+            aiFocus.Towers[0].Owner = 1; aiFocus.Towers[0].Units = 16; aiFocus.Towers[0].Dispatches = 0;
+            aiFocus.Towers[1].Owner = 1; aiFocus.Towers[1].Units = 44;
+            aiFocus.Towers[2].Owner = 2; aiFocus.Towers[2].Units = 24;
+            aiFocus.Towers[3].Owner = 2; aiFocus.Towers[3].Units = 24;
+            aiFocus.Tick(1.1f);
+            if (aiFocus.Flights.FindAll(f => f.Side == 2 && f.To == 0).Count < 2)
+                throw new Exception("Captain AI failed to trigger two-tower coordinated focus fire");
 
             // 9. Restore desktop layout and verify Optical -> Controller switch hides 3D hand rig, prevents phantom click, and preserves controller gameplay.
             setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.01f });

@@ -28,6 +28,7 @@ namespace Skyrelay
         {
             public GameObject Root;
             public Transform Keep, Rotor, Flag, Compass;
+            public Vector3 BaseKeepScale, BaseFlagScale;
             public int Owner = -1;
             public int DisplayedUnits = -1;
             public MeshFilter Plate, SignalPlate;
@@ -37,6 +38,12 @@ namespace Skyrelay
             public Rect PinBounds, SignalBounds;
             public float ScreenScale;
             public bool Warned;
+            public bool CriticalDanger;
+            public float PulseStart = -10f;
+            public float PulseDuration = 0.25f;
+            public float PulseStrength;
+            public float FlagRiseStart = -10f;
+            public float BadgePopStart = -10f;
             public LineRenderer Ring;
             public LineRenderer OwnerRing;
             public LineRenderer Route;
@@ -53,14 +60,29 @@ namespace Skyrelay
         }
 
         static readonly Vector3[] SquadOffsets = {
-            new Vector3(0f, 0f, .14f),
-            new Vector3(-.34f, -.02f, -.22f),
-            new Vector3(.34f, -.02f, -.22f),
-            new Vector3(-.56f, -.05f, -.56f),
-            new Vector3(.56f, -.05f, -.56f),
+            new Vector3(0f, 0f, .24f),
+            new Vector3(-.34f, -.02f, -.10f),
+            new Vector3(.34f, -.02f, -.10f),
+            new Vector3(-.60f, -.04f, -.44f),
+            new Vector3(.60f, -.04f, -.44f),
+            new Vector3(0f, .05f, -.34f),
+            new Vector3(-.42f, .07f, -.76f),
+            new Vector3(.42f, .07f, -.76f),
+            new Vector3(0f, .10f, -.92f),
         };
 
-        static int SquadSize(int units) => units >= 10 ? 5 : units >= 3 ? 3 : 1;
+        static int SquadSize(int units) => units >= 24 ? 9 : units >= 16 ? 7 : units >= 6 ? 5 : units >= 2 ? 3 : 1;
+
+        static int CountBits(int mask)
+        {
+            int count = 0;
+            while (mask != 0)
+            {
+                mask &= mask - 1;
+                count++;
+            }
+            return count;
+        }
 
         sealed class ButtonView
         {
@@ -101,6 +123,7 @@ namespace Skyrelay
             public LineRenderer Beam;
             public Material BeamMaterial;
             public LineRenderer DragArc;
+            public readonly LineRenderer[] DragArcs = new LineRenderer[8];
             public GameObject Tip;
             public Material TipMaterial;
             public GameObject PinchOrb;
@@ -110,6 +133,7 @@ namespace Skyrelay
             public Vector3 HitPoint;
             public int PressSource = -1;
             public bool PressConsumed;
+            public bool RalliedMulti;
         }
 
         const float InitialBoardScale = 0.095f;
@@ -145,6 +169,13 @@ namespace Skyrelay
         readonly RaycastHit[] pickHits = new RaycastHit[32];
         readonly List<ButtonView> buttons = new List<ButtonView>();
         readonly List<ButtonView> missionButtons = new List<ButtonView>();
+        GameObject medallionRoot;
+        Transform medallionDisc;
+        Renderer medallionCoreRenderer;
+        Material medallionGoldMat, medallionWinMat, medallionLoseMat;
+        LineRenderer medallionHalo;
+        BillboardText medallionTitle, medallionSub;
+        float finishedAt = -10f;
         InteractiveTarget desktopHover;
         readonly Dictionary<int, Material> ownerMaterials = new Dictionary<int, Material>();
         Voyage voyage;
@@ -169,12 +200,7 @@ namespace Skyrelay
         bool grabbing;
         bool tactical = true, menuTactical;
         Difficulty difficulty = Difficulty.Captain, menuDifficulty;
-        AudioSource audioSource;
-        AudioClip selectClip;
-        AudioClip sendClip;
-        AudioClip buttonClip;
-        AudioClip winClip;
-        AudioClip loseClip;
+        SkyrelayAudio battleAudio;
         MatchState lastEndState = MatchState.Ready;
         Vector3 grabStartMiddle;
         Vector3 grabStartVector;
@@ -231,37 +257,7 @@ namespace Skyrelay
 
         void CreateAudio()
         {
-            audioSource = gameObject.AddComponent<AudioSource>();
-            audioSource.spatialBlend = 0f;
-            audioSource.volume = 0.34f;
-            selectClip = CreateTone(760f, 0.065f, 0.35f);
-            sendClip = CreateTone(420f, 0.12f, 0.42f);
-            buttonClip = CreateTone(560f, 0.07f, 0.3f);
-            winClip = CreateTone(880f, 0.34f, 0.38f);
-            loseClip = CreateTone(150f, 0.38f, 0.42f);
-            alertClip = CreateTone(310f, .21f, .38f);
-        }
-
-        static AudioClip CreateTone(float frequency, float seconds, float volume)
-        {
-            const int sampleRate = 44100;
-            int count = Mathf.CeilToInt(seconds * sampleRate);
-            float[] samples = new float[count];
-            for (int i = 0; i < count; i++)
-            {
-                float t = i / (float)sampleRate;
-                float envelope = Mathf.Min(1f, t * 36f) * Mathf.Pow(1f - t / seconds, 1.7f);
-                float wave = Mathf.Sin(t * frequency * Mathf.PI * 2f) + Mathf.Sin(t * frequency * 1.5f * Mathf.PI * 2f) * 0.28f;
-                samples[i] = wave * envelope * volume;
-            }
-            AudioClip clip = AudioClip.Create("tone" + frequency, count, 1, sampleRate, false);
-            clip.SetData(samples, 0);
-            return clip;
-        }
-
-        void Play(AudioClip clip)
-        {
-            if (audioSource != null && clip != null) audioSource.PlayOneShot(clip);
+            battleAudio = new SkyrelayAudio(gameObject);
         }
 
         void CreateBoard()
@@ -311,6 +307,7 @@ namespace Skyrelay
                 SetButtonPos("pause", new Vector3(-.98f, -.92f, -6.10f));
                 SetButtonPos("reset", new Vector3(.98f, -.92f, -6.10f));
                 SetButtonPos("next", new Vector3(2.95f, -.92f, -6.10f));
+                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.52f, -1.90f);
                 Transform menuTitle = menuRoot.Find("Menu Title");
                 if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.15f, 3.15f);
                 for (int i = 0; i < missionButtons.Count; i++)
@@ -334,6 +331,7 @@ namespace Skyrelay
                 SetButtonPos("group", new Vector3(-5.18f, -.59f, -5.56f));
                 SetButtonPos("difficulty", new Vector3(5.18f, -.59f, -5.56f));
                 SetButtonPos("rules", new Vector3(-5.18f, -.59f, -5.56f));
+                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.95f, -1.35f);
                 Transform menuTitle = menuRoot.Find("Menu Title");
                 if (menuTitle) menuTitle.localPosition = new Vector3(0f, 3.27f, 4f);
                 for (int i = 0; i < missionButtons.Count; i++)
@@ -382,7 +380,55 @@ namespace Skyrelay
                 target.Action = "";
             }
             menuRoot.gameObject.SetActive(false);
+            CreateContinueMedallion();
             if (giantTabletop) ApplyHudLayout(true);
+        }
+
+        void CreateContinueMedallion()
+        {
+            medallionRoot = new GameObject("Continue Medallion");
+            medallionRoot.transform.SetParent(hudRoot, false);
+            medallionRoot.transform.localPosition = new Vector3(0f, 1.95f, -1.35f);
+            var col = medallionRoot.AddComponent<BoxCollider>();
+            col.size = new Vector3(5.6f, 1.75f, 1.15f);
+            var target = medallionRoot.AddComponent<InteractiveTarget>();
+            target.Kind = InteractiveKind.Button;
+            target.Action = "continue";
+
+            medallionGoldMat = Visuals.Unlit(new Color(0.96f, 0.78f, 0.30f));
+            medallionWinMat = Visuals.Unlit(new Color(0.11f, 0.34f, 0.62f));
+            medallionLoseMat = Visuals.Unlit(new Color(0.56f, 0.16f, 0.14f));
+
+            var discHost = new GameObject("Medallion 3D Crest");
+            discHost.transform.SetParent(medallionRoot.transform, false);
+            medallionDisc = discHost.transform;
+
+            var rim = Visuals.Primitive(PrimitiveType.Cylinder, "Medallion Rim", medallionDisc,
+                new Vector3(0f, 0f, 0.14f), new Vector3(5.35f, 0.10f, 1.62f), medallionGoldMat);
+            rim.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            RemoveView(rim.GetComponent<Collider>());
+
+            var core = Visuals.Primitive(PrimitiveType.Cylinder, "Medallion Core", medallionDisc,
+                new Vector3(0f, 0f, 0.04f), new Vector3(4.92f, 0.10f, 1.38f), medallionWinMat);
+            core.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            RemoveView(core.GetComponent<Collider>());
+            medallionCoreRenderer = core.GetComponent<Renderer>();
+
+            medallionHalo = Visuals.Line("Medallion Halo", medallionDisc, course, 1f, false);
+            medallionHalo.numCapVertices = medallionHalo.numCornerVertices = 0;
+            const int segs = 40;
+            medallionHalo.positionCount = segs + 1;
+            for (int i = 0; i <= segs; i++)
+            {
+                float a = i * Mathf.PI * 2f / segs;
+                medallionHalo.SetPosition(i, new Vector3(Mathf.Cos(a) * 2.86f, Mathf.Sin(a) * 0.94f, -0.06f));
+            }
+
+            medallionTitle = deck.Text("Medallion Title", medallionRoot.transform, new Vector3(0f, 0.19f, -0.18f),
+                "继续征战 · 下一城", Ivory, .46f, 3.85f, layer: 9);
+            medallionSub = deck.Text("Medallion Sub", medallionRoot.transform, new Vector3(0f, -0.30f, -0.18f),
+                "轻戳或捏合立即开战", Honey, .245f, 3.55f, layer: 9);
+            medallionRoot.SetActive(false);
         }
 
         ButtonView CreateButton(string action, Vector3 position, string caption, List<ButtonView> collection)
@@ -435,9 +481,14 @@ namespace Skyrelay
             hand.Beam = Visuals.Line("Beam", root.transform, beamMat, .002f, true);
             hand.Beam.endWidth = .004f;
             hand.Beam.positionCount = 2;
-            hand.DragArc = Visuals.Line("Hand Drag Arc", boardRoot, course, 1f, false);
-            hand.DragArc.numCapVertices = hand.DragArc.numCornerVertices = 0;
-            hand.DragArc.gameObject.SetActive(false);
+            for (int i = 0; i < hand.DragArcs.Length; i++)
+            {
+                var arc = Visuals.Line("Hand Drag Arc " + i, boardRoot, course, 1f, false);
+                arc.numCapVertices = arc.numCornerVertices = 0;
+                arc.gameObject.SetActive(false);
+                hand.DragArcs[i] = arc;
+            }
+            hand.DragArc = hand.DragArcs[0];
             hand.Rig = new SkyrelayHandRig(root.transform, node == XRNode.LeftHand ? "Left Giant Hand" : "Right Giant Hand", color);
             hand.Tip = Visuals.Primitive(PrimitiveType.Sphere, "Beam Tip", root.transform, Vector3.zero, Vector3.one * .014f, tipMat);
             Collider tipCollider = hand.Tip.GetComponent<Collider>();
@@ -457,6 +508,8 @@ namespace Skyrelay
             match = new MatchModel(mission, difficulty, tactical);
             effects.Clear();
             match.Impact += effects.Burst;
+            match.TowerImpact += OnTowerImpact;
+            match.AirClash += OnAirClash;
             fronts = new Front[match.Towers.Count];
             routes = new DispatchPreview[match.Towers.Count];
             voyage.Region(match.Map.region,mission==0);
@@ -470,6 +523,8 @@ namespace Skyrelay
             chapterText.text = mission == 0 ? "自由战" : $"第 {mission:00} 关";
             titleText.text = match.Title;
             lastEndState = MatchState.Ready;
+            finishedAt = -10f;
+            if (medallionRoot != null) medallionRoot.SetActive(false);
             paused = false;
             menuOpen = false;
             menuRoot.gameObject.SetActive(false);
@@ -500,11 +555,13 @@ namespace Skyrelay
             float h=tower.Radius*1.54f+(tower.Port?0:.6f);
             CreateBadge(view, h + (tower.Kind == TowerKind.Factory ? .105f : 0));
             view.Keep = voyage.Settlement(root.transform, tower);
+            view.BaseKeepScale = view.Keep.localScale;
             var keep = view.Keep;
             if (keep.childCount > 0) view.Rotor = keep.GetChild(0);
             Vector3 mast = tower.Port ? new Vector3(-1.36f, 3.78f, .28f) :
                 keep.name == "Citadel" ? new Vector3(.46f, 1.18f, -.16f) : new Vector3(.69f, .05f, -.3f);
             view.Flag = voyage.Part("Standard", keep, mast, tower.Port ? 1.52f : keep.name == "Citadel" ? 1.05f : 1.29f);
+            view.BaseFlagScale = view.Flag.localScale;
             if (tower.Index == match.Goal.Site)
                 view.Compass = voyage.Part("Compass", root.transform, Vector3.up*.12f, tower.Radius * 1.18f);
             view.OwnerRing = Visuals.Line("Owner Ring", root.transform, ownerMaterials[tower.Owner], 0.004f, false);
@@ -666,10 +723,10 @@ namespace Skyrelay
             hand.PreviousTrigger = hand.Trigger;
             hand.PinchStrength = 0f;
             hand.Rig?.SetVisible(false);
-            if (hand.DragArc) hand.DragArc.gameObject.SetActive(false);
+            HideDragArcs(hand);
             if (now - hand.OpticalLostAt < OpticalLostTimeout) return;
             bool hadPending = hand.PressSource >= 0 || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
-            hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.EmptyPinch = hand.DragMoved = false;
+            hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.EmptyPinch = hand.DragMoved = hand.RalliedMulti = false;
             hand.OpticalLostAt = -1f;
             hand.PressSource = -1;
             hand.PressConsumed = true;
@@ -700,7 +757,7 @@ namespace Skyrelay
                 hand.Stable = now;
                 hand.SwitchGuardUntil = now + ModeSwitchGuardSeconds;
                 if (wasController && activeHand == hand) ClearSelection();
-                notice = "巨人裸手  ·  直接在蓝塔上捏合，拖到目标塔松开派兵";
+                notice = "巨人裸手  ·  捏住蓝塔划过友塔合围，拖到目标松开派兵";
                 noticeUntil = clock + 3.8f;
             }
             hand.Valid = hand.HasPose = hand.Optical = true;
@@ -835,7 +892,7 @@ namespace Skyrelay
                 hand.Beam.gameObject.SetActive(false);
                 hand.Tip.SetActive(false);
                 if (hand.PinchOrb) hand.PinchOrb.SetActive(false);
-                if (hand.DragArc) hand.DragArc.gameObject.SetActive(false);
+                HideDragArcs(hand);
                 hand.Rig?.SetVisible(false);
                 if (!hand.Optical) hand.PressSource = -1;
                 return;
@@ -843,11 +900,11 @@ namespace Skyrelay
 
             if (hand.Optical)
             {
-                // Giant Mode Bare-Hand: ZERO long pointer beam! Direct 3D proximity on buildings + direct finger poke on HUD.
+                // Giant Mode Bare-Hand: ZERO long pointer beam! Direct 3D proximity on buildings + one-stroke multi-tower rally + direct finger poke on HUD.
                 hand.Beam.gameObject.SetActive(false);
                 hand.Tip.SetActive(false);
 
-                bool dragging = hand.Trigger && hand.PressSource >= 0 && Selected(hand.PressSource);
+                bool dragging = IsDraggingTower(hand);
                 if (dragging && Vector3.Distance(hand.PinchWorldPosition, hand.DragStartWorld) > 0.055f)
                     hand.DragMoved = true;
 
@@ -856,6 +913,27 @@ namespace Skyrelay
                 PickNear(hand.PinchWorldPosition, dragging, out target, out snapPoint);
                 hand.Hover = target;
                 hand.HitPoint = snapPoint;
+
+                // One-Stroke Multi-Tower Rally: sweeping through additional eligible blue towers while pinching adds them to the rally!
+                if (dragging && !grabbing && !menuOpen && !Finished && !collecting &&
+                    target != null && target.Kind == InteractiveKind.Tower)
+                {
+                    int idx = target.Index;
+                    if (!Selected(idx) && match.CanDispatch(idx, MatchModel.PlayerSide))
+                    {
+                        selected |= 1 << idx;
+                        hand.RalliedMulti = true;
+                        hand.DragMoved = true;
+                        int count = CountBits(selected);
+                        if (idx >= 0 && idx < towerViews.Count)
+                        {
+                            battleAudio?.PlayRallyDrum(count, towerViews[idx].Root.transform.position);
+                            TriggerTowerPulse(idx, 0.30f, 0.11f);
+                            var t = match.Towers[idx];
+                            effects?.Burst(new Vector3(t.Position.x, t.Height, t.Position.y), MatchModel.PlayerSide, ImpactKind.Aid);
+                        }
+                    }
+                }
 
                 if (hand.PinchOrb)
                 {
@@ -867,22 +945,22 @@ namespace Skyrelay
                         float orbSize = Mathf.Lerp(.0155f, .0095f, hand.PinchStrength);
                         hand.PinchOrb.transform.localScale = Vector3.one * orbSize;
                         if (hand.PinchMaterial)
-                            hand.PinchMaterial.color = hand.Trigger ? Mint : target != null ? Honey : hand.BaseColor;
+                            hand.PinchMaterial.color = hand.Trigger ? (hand.RalliedMulti ? Honey : Mint) : target != null ? Honey : hand.BaseColor;
                     }
                 }
 
-                // Direct index-finger poke on HUD buttons & mission cards when hand is open (not pinching/grabbing).
+                // Direct index-finger poke on HUD buttons, mission cards & 3D continue medallion when hand is open.
                 if (!hand.Trigger && !grabbing) UpdateDirectPoke(hand);
                 else hand.PokeTarget = null;
 
-                // Curved animated marching arc directly from selected source tower to pinching hand while dragging through air.
+                // Curved animated marching arcs directly from all rallied source towers to pinching hand while dragging through air.
                 UpdateHandDragArc(hand, dragging);
                 return;
             }
 
-            // Controller Mode: hide 3D hand rig & drag arc; preserve full controller laser ray + tip.
+            // Controller Mode: hide 3D hand rig & drag arcs; preserve full controller laser ray + tip.
             hand.Rig?.SetVisible(false);
-            if (hand.DragArc) hand.DragArc.gameObject.SetActive(false);
+            HideDragArcs(hand);
             if (hand.PinchOrb) hand.PinchOrb.SetActive(false);
 
             Ray ray = AimRay(hand);
@@ -909,28 +987,45 @@ namespace Skyrelay
             }
         }
 
+        bool IsDraggingTower(HandState hand) =>
+            hand != null && hand.Optical && hand.Trigger && hand.PressSource >= 0 && Selected(hand.PressSource);
+
+        static void HideDragArcs(HandState hand)
+        {
+            if (hand == null) return;
+            for (int i = 0; i < hand.DragArcs.Length; i++)
+                if (hand.DragArcs[i] != null) hand.DragArcs[i].gameObject.SetActive(false);
+        }
+
         void UpdateHandDragArc(HandState hand, bool dragging)
         {
-            if (hand.DragArc == null) return;
-            bool showArc = dragging && !grabbing && !menuOpen && !Finished && !Aiming &&
-                hand.PressSource >= 0 && hand.PressSource < match.Towers.Count;
-            hand.DragArc.gameObject.SetActive(showArc);
+            HideDragArcs(hand);
+            bool showArc = dragging && !grabbing && !menuOpen && !Finished && !Aiming && selected != 0 && match != null;
             if (!showArc) return;
-            TowerState src = match.Towers[hand.PressSource];
-            Vector3 startLocal = new Vector3(src.Position.x, src.Height + src.Radius * .62f, src.Position.y);
             Vector3 endLocal = towerRoot.InverseTransformPoint(hand.PinchWorldPosition);
-            float dist = Vector3.Distance(startLocal, endLocal);
-            if (dist < 0.25f) { hand.DragArc.gameObject.SetActive(false); return; }
-            StyleCourse(hand.DragArc, Brass, Mathf.Max(1.4f, dist / 1.55f));
-            const int segments = 32;
-            hand.DragArc.positionCount = segments + 1;
-            float arch = Mathf.Clamp(dist * 0.22f, 0.35f, 1.45f);
-            for (int i = 0; i <= segments; i++)
+            int slot = 0;
+            for (int idx = 0; idx < match.Towers.Count && slot < hand.DragArcs.Length; idx++)
             {
-                float t = i / (float)segments;
-                Vector3 p = Vector3.Lerp(startLocal, endLocal, t);
-                p.y += Mathf.Sin(t * Mathf.PI) * arch;
-                hand.DragArc.SetPosition(i, p);
+                if (!Selected(idx)) continue;
+                var arc = hand.DragArcs[slot];
+                if (arc == null) continue;
+                TowerState src = match.Towers[idx];
+                Vector3 startLocal = new Vector3(src.Position.x, src.Height + src.Radius * .62f, src.Position.y);
+                float dist = Vector3.Distance(startLocal, endLocal);
+                if (dist < 0.25f) continue;
+                arc.gameObject.SetActive(true);
+                StyleCourse(arc, Brass, Mathf.Max(1.4f, dist / 1.55f));
+                const int segments = 32;
+                arc.positionCount = segments + 1;
+                float arch = Mathf.Clamp(dist * 0.22f, 0.35f, 1.45f);
+                for (int i = 0; i <= segments; i++)
+                {
+                    float t = i / (float)segments;
+                    Vector3 p = Vector3.Lerp(startLocal, endLocal, t);
+                    p.y += Mathf.Sin(t * Mathf.PI) * arch;
+                    arc.SetPosition(i, p);
+                }
+                slot++;
             }
         }
 
@@ -1010,6 +1105,22 @@ namespace Skyrelay
             }
             CheckList(buttons);
             if (menuOpen) CheckList(missionButtons);
+            if (medallionRoot != null && medallionRoot.activeInHierarchy)
+            {
+                Vector3 rel = medallionRoot.transform.InverseTransformPoint(worldPoint);
+                BoxCollider box = medallionRoot.GetComponent<BoxCollider>();
+                Vector3 half = (box ? box.size : new Vector3(5.6f, 1.75f, 1.15f)) * 0.5f;
+                if (Mathf.Abs(rel.x) <= half.x + padX && Mathf.Abs(rel.y) <= half.y + padY && Mathf.Abs(rel.z) <= half.z + padZ)
+                {
+                    float dist = rel.magnitude * 0.6f;
+                    if (dist < foundDist)
+                    {
+                        foundDist = dist;
+                        best = medallionRoot.GetComponent<InteractiveTarget>();
+                        foundPoint = medallionRoot.transform.position;
+                    }
+                }
+            }
             hitPoint = foundPoint;
             bestDist = foundDist;
             return best;
@@ -1037,14 +1148,14 @@ namespace Skyrelay
             if (poked.Kind == InteractiveKind.Button)
             {
                 ClickButton(poked.Action);
-                Play(buttonClip);
+                battleAudio?.PlayButton();
             }
             else if (poked.Kind == InteractiveKind.Mission && menuOpen)
             {
                 difficulty = menuDifficulty;
                 tactical = menuTactical;
                 LoadMission(poked.Index);
-                Play(buttonClip);
+                battleAudio?.PlayButton();
             }
         }
 
@@ -1245,7 +1356,7 @@ namespace Skyrelay
                 if (hand.Optical && InputNow < hand.ButtonCooldownUntil) return;
                 hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
                 ClickButton(target.Action);
-                Play(buttonClip);
+                battleAudio?.PlayButton();
                 hand.PressConsumed = true;
                 Pulse(hand, 0.18f);
                 return;
@@ -1258,6 +1369,7 @@ namespace Skyrelay
                 difficulty = menuDifficulty;
                 tactical = menuTactical;
                 LoadMission(target.Index);
+                battleAudio?.PlayButton();
                 hand.PressConsumed = true;
                 Pulse(hand, 0.2f);
                 return;
@@ -1280,7 +1392,12 @@ namespace Skyrelay
             {
                 selected = 1 << index;
                 hand.PressSource = index;
-                Play(selectClip);
+                hand.RalliedMulti = false;
+                if (index >= 0 && index < towerViews.Count)
+                {
+                    battleAudio?.PlayRallyDrum(1, towerViews[index].Root.transform.position);
+                    TriggerTowerPulse(index, 0.22f, 0.08f);
+                }
                 Pulse(hand, 0.15f);
             }
             else if (tower.Owner == MatchModel.PlayerSide)
@@ -1302,25 +1419,30 @@ namespace Skyrelay
             }
             selected ^= 1 << index;
             noticeUntil = 0;
-            Play(selectClip);
+            if (index >= 0 && index < towerViews.Count)
+                battleAudio?.PlayRallyDrum(Mathf.Max(1, CountBits(selected)), towerViews[index].Root.transform.position);
             Pulse(hand, .14f);
         }
 
         void TriggerUp(HandState hand, InteractiveTarget target)
         {
             hand.EmptyPinch = false;
-            if (hand.DragArc) hand.DragArc.gameObject.SetActive(false);
+            HideDragArcs(hand);
             if (paused || menuOpen || grabbing || Finished || collecting || hand.PressConsumed || !Selected(hand.PressSource))
             {
                 hand.DragMoved = false;
+                hand.RalliedMulti = false;
                 return;
             }
-            if (target != null && target.Kind == InteractiveKind.Tower && !Selected(target.Index))
+            bool multiSelfReinforce = hand.Optical && target != null && target.Kind == InteractiveKind.Tower &&
+                CountBits(selected) >= 2 && match.Towers[target.Index].Owner == MatchModel.PlayerSide;
+            if (target != null && target.Kind == InteractiveKind.Tower && (!Selected(target.Index) || multiSelfReinforce))
                 TryOrder(hand, target.Index);
             else if (hand.Optical && hand.DragMoved)
                 ClearSelection();
             hand.PressSource = -1;
             hand.DragMoved = false;
+            hand.RalliedMulti = false;
         }
 
         void ClearSelection()
@@ -1329,8 +1451,9 @@ namespace Skyrelay
             collecting = false;
             hoverTower = mouseHand.PressSource = leftHand.PressSource = rightHand.PressSource = -1;
             leftHand.DragMoved = rightHand.DragMoved = false;
-            if (leftHand.DragArc) leftHand.DragArc.gameObject.SetActive(false);
-            if (rightHand.DragArc) rightHand.DragArc.gameObject.SetActive(false);
+            leftHand.RalliedMulti = rightHand.RalliedMulti = false;
+            HideDragArcs(leftHand);
+            HideDragArcs(rightHand);
             foreach (var view in towerViews) view.Route.gameObject.SetActive(false);
             noticeUntil = 0;
         }
@@ -1351,10 +1474,12 @@ namespace Skyrelay
                 Reject(hand, "直线受阻  ·  换一个目标中转");
                 return;
             }
-            if (match.SendGroup(selected, index, MatchModel.PlayerSide) > 0)
+            int sentRoutes = match.SendGroup(selected, index, MatchModel.PlayerSide);
+            if (sentRoutes > 0)
             {
-                Play(sendClip);
-                Pulse(hand, .32f);
+                Vector3 pos = index >= 0 && index < towerViews.Count ? towerViews[index].Root.transform.position : boardRoot.position;
+                battleAudio?.PlayDispatch(sentRoutes, pos);
+                Pulse(hand, sentRoutes >= 2 ? .38f : .30f);
             }
             ClearSelection();
             if (group.Blocked > 0)
@@ -1422,6 +1547,13 @@ namespace Skyrelay
             {
                 LoadMission((mission + 1) % MatchModel.MissionCount);
             }
+            else if (action == "continue")
+            {
+                if (match != null && match.State == MatchState.Won)
+                    LoadMission((mission + 1) % MatchModel.MissionCount);
+                else
+                    LoadMission(mission);
+            }
             RefreshInterface();
         }
 
@@ -1464,13 +1596,62 @@ namespace Skyrelay
             hudRoot.localRotation = Quaternion.identity;
         }
 
+        void TriggerTowerPulse(int index, float duration, float strength)
+        {
+            if (index < 0 || index >= towerViews.Count) return;
+            var v = towerViews[index];
+            v.PulseStart = clock;
+            v.PulseDuration = duration;
+            v.PulseStrength = strength;
+        }
+
+        void OnTowerImpact(int index, int side, ImpactKind kind)
+        {
+            if (index < 0 || index >= towerViews.Count) return;
+            var view = towerViews[index];
+            Vector3 worldPos = view.Root.transform.position;
+            if (kind == ImpactKind.Capture)
+            {
+                TriggerTowerPulse(index, 0.56f, 0.22f);
+                view.FlagRiseStart = clock;
+                view.BadgePopStart = clock;
+                battleAudio?.PlayCapture(side == MatchModel.PlayerSide, worldPos);
+            }
+            else if (kind == ImpactKind.Contact)
+            {
+                TriggerTowerPulse(index, 0.24f, 0.085f);
+                view.BadgePopStart = clock;
+                battleAudio?.PlayImpact(worldPos, false, clock);
+            }
+            else
+            {
+                TriggerTowerPulse(index, 0.22f, 0.065f);
+                view.BadgePopStart = clock;
+                battleAudio?.PlayImpact(worldPos, true, clock);
+            }
+        }
+
+        void OnAirClash(Vector3 boardLocalPos)
+        {
+            Vector3 worldPos = flightRoot != null ? flightRoot.TransformPoint(boardLocalPos) : boardRoot.position;
+            battleAudio?.PlayImpact(worldPos, false, clock);
+        }
+
         void RefreshVisuals(float dt)
         {
             if (match == null) return;
             if (match.State != lastEndState)
             {
-                if (match.State == MatchState.Won) Play(winClip);
-                if (match.State == MatchState.Lost) Play(loseClip);
+                if (match.State == MatchState.Won)
+                {
+                    battleAudio?.PlayWin();
+                    finishedAt = clock;
+                }
+                if (match.State == MatchState.Lost)
+                {
+                    battleAudio?.PlayLose();
+                    finishedAt = clock;
+                }
                 lastEndState = match.State;
             }
             if(!paused && !grabbing && !menuOpen) clock+=dt;
@@ -1482,6 +1663,8 @@ namespace Skyrelay
             UpdateHoverState();
             if (Finished && (selected != 0 || collecting)) ClearSelection();
             if (selected != 0) selected = match.Eligible(selected, MatchModel.PlayerSide);
+            UpdateHandDragArc(leftHand, IsDraggingTower(leftHand));
+            UpdateHandDragArc(rightHand, IsDraggingTower(rightHand));
             urgentTower = -1;
             for (int i = 0; i < match.Towers.Count; i++) fronts[i] = match.ReadFront(i);
             if (Aiming) preview = match.PreviewGroup(selected, hoverTower, MatchModel.PlayerSide, fronts[hoverTower].Deadline, routes);
@@ -1527,18 +1710,52 @@ namespace Skyrelay
             RefreshBadge(tower, view);
             view.OwnerRing.gameObject.SetActive(tower.Owner>0 || tower.Kind==TowerKind.Beacon);
             view.OwnerRing.sharedMaterial = tower.Owner == 0 ? gold : ownerMaterials[tower.Owner];
-            bool active = Selected(tower.Index) || tower.Index == hoverTower || tower.SiegeUntil > 0f || view.Warned;
+            bool rallied = Selected(tower.Index) && CountBits(selected) >= 2;
+            bool inspired = tower.Owner == MatchModel.PlayerSide && tower.InspireUntil > match.Time;
+            bool active = Selected(tower.Index) || tower.Index == hoverTower || tower.SiegeUntil > 0f || view.Warned || inspired;
             view.Ring.gameObject.SetActive(active);
             if (active)
             {
-                StyleCourse(view.Ring, Selected(tower.Index) ? Mint : view.Warned ? Coral : Brass);
+                Color ringColor = view.CriticalDanger ? new Color(1f, 0.16f, 0.08f) :
+                    rallied ? Color.Lerp(Mint, Honey, 0.55f) :
+                    Selected(tower.Index) ? Mint :
+                    view.Warned ? Coral :
+                    inspired ? Honey : Brass;
+                StyleCourse(view.Ring, ringColor);
             }
             RefreshRoute(tower, view);
+
+            // Elastic capture/impact pulse on island keep, flag hoist, and unit badge pop.
+            float pulseT = view.PulseDuration > 0.001f ? (clock - view.PulseStart) / view.PulseDuration : 2f;
+            float pulseKick = pulseT >= 0f && pulseT < 1f ? Mathf.Sin(pulseT * Mathf.PI * 2.5f) * (1f - pulseT) * view.PulseStrength : 0f;
+            if (view.Keep != null && view.BaseKeepScale.sqrMagnitude > 0.0001f)
+            {
+                float sx = 1f - pulseKick * 0.45f;
+                float sy = 1f + pulseKick * 0.95f;
+                view.Keep.localScale = new Vector3(view.BaseKeepScale.x * sx, view.BaseKeepScale.y * sy, view.BaseKeepScale.z * sx);
+            }
+            if (view.Flag != null && view.BaseFlagScale.sqrMagnitude > 0.0001f)
+            {
+                float flagT = (clock - view.FlagRiseStart) / 0.38f;
+                float flagScale = flagT >= 0f && flagT < 1f
+                    ? Mathf.Lerp(0.18f, 1f, Mathf.SmoothStep(0f, 1f, flagT)) + Mathf.Sin(flagT * Mathf.PI) * 0.18f
+                    : 1f;
+                view.Flag.localScale = view.BaseFlagScale * flagScale;
+            }
+            if (view.Units != null)
+            {
+                float popT = (clock - view.BadgePopStart) / 0.28f;
+                float badgeScale = popT >= 0f && popT < 1f ? 1f + Mathf.Sin(popT * Mathf.PI) * 0.30f : 1f;
+                view.Units.transform.localScale = Vector3.one * badgeScale;
+            }
+
             Vector3 anchored = view.Root.transform.localPosition;
             float hoverLift = OpticalActive && tower.Index == hoverTower && !menuOpen ? 0.14f : 0f;
-            anchored.y = tower.Height + hoverLift + Mathf.Sin(clock * 0.85f + tower.Index * 0.9f) * 0.035f;
+            float bounceLift = Mathf.Max(0f, pulseKick) * 0.42f;
+            anchored.y = tower.Height + hoverLift + bounceLift + Mathf.Sin(clock * 0.85f + tower.Index * 0.9f) * 0.035f;
             view.Root.transform.localPosition = anchored;
-            effects.Island(tower, anchored, view.Keep.localScale.x, view.Warned, Selected(tower.Index));
+            effects.Island(tower, anchored, view.Keep.localScale.x, view.Warned, Selected(tower.Index),
+                rallied, inspired, view.CriticalDanger);
         }
 
         void RefreshFlights()
@@ -1581,6 +1798,12 @@ namespace Skyrelay
                 else
                 {
                     if (flight.Clash == null) effects.Wake(match, flight);
+                    else
+                    {
+                        effects.ClashSparks(flight.Clash.Position);
+                        float jiggle = Mathf.Sin(clock * 28f + flight.From * 3.1f) * 0.12f;
+                        position = Vector3.Lerp(position, flight.Clash.Position, 0.32f) + Vector3.up * Mathf.Abs(jiggle);
+                    }
                     direction.y = Mathf.Cos(flight.Progress * Mathf.PI) * direction.magnitude * .34f;
                 }
                 view.Root.transform.localPosition = position;
@@ -1637,6 +1860,7 @@ namespace Skyrelay
         {
             if (match == null) return;
             RefreshCommandHud();
+            RefreshContinueMedallion();
 
             foreach (ButtonView button in buttons)
             {
@@ -1685,10 +1909,43 @@ namespace Skyrelay
             }
         }
 
+        void RefreshContinueMedallion()
+        {
+            if (medallionRoot == null) return;
+            bool show = Finished && !menuOpen;
+            medallionRoot.SetActive(show);
+            if (!show) return;
+            bool won = match.State == MatchState.Won;
+            string main = won
+                ? (mission == MatchModel.MissionCount - 1 ? "凯旋归港 · 风汐港" : "继续征战 · 下一城")
+                : "重整旗鼓 · 再战一局";
+            string sub = won
+                ? $"用时 {match.Time:F1} 秒  ·  {(OpticalActive ? "轻戳或捏合立即开战" : "点击继续征战")}"
+                : $"调整阵线  ·  {(OpticalActive ? "轻戳或捏合再战一局" : "点击再战一局")}";
+            if (medallionTitle.text != main) medallionTitle.text = main;
+            if (medallionSub.text != sub) medallionSub.text = sub;
+            if (medallionCoreRenderer != null)
+                medallionCoreRenderer.sharedMaterial = won ? medallionWinMat : medallionLoseMat;
+            if (eye != null) medallionRoot.transform.rotation = eye.transform.rotation;
+            bool hovered = IsHovering(medallionRoot);
+            float popT = Mathf.Clamp01((clock - finishedAt) / 0.34f);
+            float popScale = Mathf.Lerp(0.22f, 1f, Mathf.SmoothStep(0f, 1f, popT)) + Mathf.Sin(popT * Mathf.PI) * 0.08f;
+            float hoverBoost = hovered ? 1.08f : 1f;
+            medallionRoot.transform.localScale = Vector3.one * (popScale * hoverBoost);
+            if (medallionDisc != null)
+                medallionDisc.localPosition = new Vector3(0f, Mathf.Sin(clock * 2.4f) * 0.06f, 0f);
+            if (medallionHalo != null)
+                StyleCourse(medallionHalo, hovered ? Mint : won ? Honey : Coral);
+        }
+
         void OnDestroy()
         {
             deck?.Dispose();
+            battleAudio?.Dispose();
             RemoveView(course);
+            RemoveView(medallionGoldMat);
+            RemoveView(medallionWinMat);
+            RemoveView(medallionLoseMat);
             void DisposeHand(HandState hand)
             {
                 if (hand == null) return;

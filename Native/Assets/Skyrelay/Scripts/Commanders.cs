@@ -64,7 +64,17 @@ namespace Skyrelay
                 else if (Goal.Type == Objective.Control) bonus = 12 + Goal.RivalSeconds * .2f;
                 else if (Goal.Type == Objective.Relief || Goal.Type == Objective.Hold) bonus = 9;
             }
-            if (DifficultyLevel != Difficulty.Admiral || target.Owner == side) return bonus;
+            if (DifficultyLevel == Difficulty.Scout || target.Owner == side) return bonus;
+            if (target.Owner == PlayerSide)
+            {
+                bool justEmptied = target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f;
+                bool vulnerable = target.Dispatches == 0 || justEmptied;
+                if (vulnerable && order.Power + front.OwnAttack > target.Units + front.Support)
+                    bonus += DifficultyLevel == Difficulty.Admiral ? 9f : 6.5f;
+                else if (justEmptied && target.Units <= 10)
+                    bonus += DifficultyLevel == Difficulty.Admiral ? 5f : 3.5f;
+            }
+            if (DifficultyLevel != Difficulty.Admiral) return bonus;
             if (order.Arriving == 0) return bonus - 8;
             if (target.Kind == TowerKind.Beacon) bonus += 7;
             if (target.Kind == TowerKind.Factory) bonus += 3;
@@ -96,7 +106,8 @@ namespace Skyrelay
                     foreach (var a in Towers)
                     {
                         int i = a.Index;
-                        if ((force & (1 << i)) != 0 || !CanDispatch(i, side) || a.Units < 7 || Path(i, to).blocked) continue;
+                        int minUnits = DifficultyLevel == Difficulty.Scout ? 7 : 6;
+                        if ((force & (1 << i)) != 0 || !CanDispatch(i, side) || a.Units < minUnits || Path(i, to).blocked) continue;
                         if (aiFronts[i].Attack + aiFronts[i].Incoming > a.Units - a.Units / 2) continue;
                         if (!Preview(i, to, out var wave) || wave.Duration > front.Deadline) continue;
                         float rating = wave.Power - wave.Duration;
@@ -122,6 +133,10 @@ namespace Skyrelay
                     if (count == 1) break;
                     float score = 9 + Mathf.Min(8, margin) - order.Duration - count + Priority(target, side, order);
                     if (target.Owner != 0) score += 4;
+                    if (target.Owner == PlayerSide && DifficultyLevel != Difficulty.Scout &&
+                        (target.Dispatches == 0 || target.Kind == TowerKind.Beacon ||
+                         (target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f)))
+                        score += DifficultyLevel == Difficulty.Admiral ? 6.5f : 4.5f;
                     if (score > best)
                     {
                         best = score;

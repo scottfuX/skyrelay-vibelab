@@ -101,7 +101,8 @@ namespace Skyrelay
             }
         }
 
-        public void Island(TowerState tower, Vector3 p, float scale, bool warning, bool selected)
+        public void Island(TowerState tower, Vector3 p, float scale, bool warning, bool selected,
+            bool rallied = false, bool inspired = false, bool criticalDanger = false)
         {
             float phase = time + tower.Index * 1.7f;
             if (!tower.Port)
@@ -121,12 +122,43 @@ namespace Skyrelay
                     Quad(point-w, point+h, point+w, point-h, new Color(.51f, .99f, 1, .73f*(1-t)));
                 }
             }
-            if (warning || selected)
+            if (criticalDanger)
             {
-                float t = Mathf.Repeat(phase*1.25f, 1);
-                var tint = warning ? new Color(1, .25f, .035f) : Ice;
-                tint.a = (1-t)*.85f;
-                Ripple(p + Vector3.up*.12f, tower.Radius+.1f+.28f*t, .065f, tint);
+                for (int r = 0; r < 2; r++)
+                {
+                    float t = Mathf.Repeat(phase * 1.95f + r * 0.5f, 1f);
+                    var red = new Color(1f, .14f, .06f, (1f - t) * .95f);
+                    Ripple(p + Vector3.up * .15f, tower.Radius + .08f + .44f * t, .095f * (1f - t * .35f), red);
+                }
+            }
+            else if (warning || selected)
+            {
+                float t = Mathf.Repeat(phase * (rallied ? 1.65f : 1.25f), 1);
+                var tint = warning ? new Color(1, .25f, .035f) : rallied ? Color.Lerp(Ice, Gold, .52f) : Ice;
+                tint.a = (1-t)*.88f;
+                Ripple(p + Vector3.up*.12f, tower.Radius+.1f+.32f*t, rallied ? .085f : .065f, tint);
+                if (rallied)
+                {
+                    var inner = Color.Lerp(Gold, Color.white, .35f);
+                    inner.a = .55f + .35f * Mathf.Sin(phase * 6f);
+                    Ripple(p + Vector3.up * .14f, tower.Radius + .05f, .055f, inner);
+                }
+            }
+            if (inspired)
+            {
+                float aura = Mathf.Repeat(phase * 1.4f, 1f);
+                var glow = Color.Lerp(Gold, Ice, .30f);
+                glow.a = (1f - aura) * .72f;
+                Ripple(p + Vector3.up * .16f, tower.Radius + .06f + .26f * aura, .06f, glow);
+                for (int j = 0; j < 4; j++)
+                {
+                    float mt = Mathf.Repeat(phase * .95f + j * .25f, 1f);
+                    float a = phase * 2.4f + j * 1.57f;
+                    var mote = Radial(a) * (tower.Radius * .68f) + Vector3.up * (.38f + mt * 1.35f);
+                    var c = j % 2 == 0 ? Gold : Color.white;
+                    c.a = (1f - mt) * .92f;
+                    Star(p + mote, .072f * (1f - mt * .4f), c);
+                }
             }
             if (tower.Kind == TowerKind.Beacon)
             {
@@ -173,6 +205,20 @@ namespace Skyrelay
             }
         }
 
+        public void ClashSparks(Vector3 at)
+        {
+            for (int j = 0; j < 6; j++)
+            {
+                float t = Mathf.Repeat(time * 3.8f + j * .17f, 1f);
+                float a = time * 5.2f + j * 1.05f;
+                var dir = new Vector3(Mathf.Cos(a), .35f + Mathf.Sin(a * 2f) * .4f, Mathf.Sin(a));
+                var p = at + dir * (.14f + t * .42f);
+                var c = j % 2 == 0 ? Gold : Color.white;
+                c.a = (1f - t) * .95f;
+                Star(p, (.085f + .03f * (j % 2)) * (1f - t * .5f), c);
+            }
+        }
+
         public void Draw()
         {
             for (int i = bursts.Count - 1; i >= 0; i--)
@@ -180,21 +226,27 @@ namespace Skyrelay
                 var b = bursts[i];
                 bool capture = b.kind == ImpactKind.Capture;
                 bool aid = b.kind == ImpactKind.Aid;
-                float t = (time-b.start) / (capture ? 1.25f : .66f);
+                float t = (time-b.start) / (capture ? 1.35f : .66f);
                 if (t >= 1) { bursts.RemoveAt(i); continue; }
                 float ease = 1-(1-t)*(1-t);
-                var color = aid ? Ice : Color.Lerp(Voyage.Factions[b.side].linear, Gold, .36f);
+                var color = aid ? Ice : Color.Lerp(Voyage.Factions[b.side].linear, Gold, .38f);
                 color.a = 1-t;
-                float size = capture ? 1.6f : aid ? 1.24f : .85f;
-                Ripple(b.at + Vector3.up*.16f, size*(.35f+ease*.83f), .12f*(1-t), color);
-                for (int j = 0; j < (capture ? 24 : 13); j++)
+                float size = capture ? 1.85f : aid ? 1.24f : .92f;
+                Ripple(b.at + Vector3.up*.16f, size*(.35f+ease*.92f), (capture ? .16f : .12f)*(1-t), color);
+                if (capture)
+                {
+                    var crest = Gold;
+                    crest.a = (1f - t) * .92f;
+                    Ripple(b.at + Vector3.up * .24f, size * (.18f + ease * 1.18f), .11f * (1f - t), crest);
+                }
+                for (int j = 0; j < (capture ? 28 : 13); j++)
                 {
                     var direction = Radial(j*2.4f);
                     var p = b.at + direction*size*(.45f+ease*(.24f+j%5*.094f));
-                    p.y += .22f + size*(aid ? ease : (1.5f+j%4*.5f)*t*(1-t));
+                    p.y += .22f + size*(aid ? ease : (capture ? 1.85f : 1.5f + j%4*.5f)*t*(1-t));
                     var spark = j%3 == 0 ? Color.white : j%3 == 1 ? Gold : color;
                     spark.a = 1-t;
-                    Star(p, (.09f + .03f*(j%3))*(1-t), spark);
+                    Star(p, ((capture ? .11f : .09f) + .035f*(j%3))*(1-t), spark);
                 }
             }
             mesh.Clear();
