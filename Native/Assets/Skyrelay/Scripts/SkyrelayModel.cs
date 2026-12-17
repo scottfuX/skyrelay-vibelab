@@ -39,6 +39,8 @@ namespace Skyrelay
         public float Growth;
         public float SiegeUntil;
         public float InspireUntil;
+        public float IronWallUntil;
+        public float FrozenUntil;
         public float LastPlayerDispatchTime = -100f;
     }
 
@@ -147,6 +149,7 @@ namespace Skyrelay
                 });
             }
             Goal = new BattleGoal(this, tactical);
+            InitializeHands();
         }
 
         public static int Rank(TowerState tower)
@@ -176,11 +179,17 @@ namespace Skyrelay
             return position;
         }
 
-        static int Strength(TowerState defender, int units, bool factory)
+        int Strength(TowerState defender, int units, bool factory)
         {
             int bonus = factory ? units / 5 : 0;
             int shield = defender.Kind == TowerKind.Guard && defender.Units > 0 ? 2 : 0;
-            return Math.Max(0, units + bonus - shield);
+            int raw = Math.Max(0, units + bonus - shield);
+            if (raw > 0 && defender.IronWallUntil > Time)
+            {
+                float mult = Mathf.Clamp01(1f - SkyrelayBalance.Current.IronWallDamageReduction);
+                raw = Math.Max(1, Mathf.RoundToInt(raw * mult));
+            }
+            return raw;
         }
 
         float TravelTime(int from, int to)
@@ -337,6 +346,7 @@ namespace Skyrelay
         {
             if (index < 0 || index >= Towers.Count) return false;
             TowerState tower = Towers[index];
+            if (tower.FrozenUntil > Time) return false;
             return side > 0 && tower.Owner == side && tower.Units >= 2 && tower.Dispatches > 0;
         }
 
@@ -401,13 +411,17 @@ namespace Skyrelay
                     }
                 }
                 int before = Rank(tower);
-                bool inspired = tower.Owner == PlayerSide && tower.InspireUntil > Time && tower.SiegeUntil <= 0f;
-                float inspireBoost = inspired ? 1.35f : 1f;
-                float speed = (Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : 0.66f + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1))) * inspireBoost;
-                tower.Growth += dt * (tower.Kind == TowerKind.Beacon ? 2f : 1f) * speed;
-                int produced = Mathf.FloorToInt(tower.Growth + 0.000001f);
-                tower.Growth = Math.Max(0f, tower.Growth - produced);
-                if (tower.Units < tower.MaxUnits) tower.Units = Math.Min(tower.MaxUnits, tower.Units + produced);
+                if (tower.FrozenUntil <= Time)
+                {
+                    bool inspired = tower.Owner == PlayerSide && tower.InspireUntil > Time && tower.SiegeUntil <= 0f;
+                    float inspireBoost = inspired ? 1.35f : 1f;
+                    float ironWallBoost = tower.IronWallUntil > Time ? SkyrelayBalance.Current.IronWallGrowthMultiplier : 1f;
+                    float speed = (Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : 0.66f + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1))) * inspireBoost * ironWallBoost;
+                    tower.Growth += dt * (tower.Kind == TowerKind.Beacon ? 2f : 1f) * speed;
+                    int produced = Mathf.FloorToInt(tower.Growth + 0.000001f);
+                    tower.Growth = Math.Max(0f, tower.Growth - produced);
+                    if (tower.Units < tower.MaxUnits) tower.Units = Math.Min(tower.MaxUnits, tower.Units + produced);
+                }
             }
 
             forecastDirty = true;
@@ -440,6 +454,8 @@ namespace Skyrelay
             State = alive ? Goal.Result(this, eliminated) : MatchState.Lost;
             if (State != MatchState.Playing) return;
 
+            StepCardEffects(dt, enemies);
+
             aiTime -= dt;
             if (aiTime <= 0.000001f)
             {
@@ -457,7 +473,8 @@ namespace Skyrelay
         bool Advance(FlightState flight, float dt)
         {
             if (flight.Arrived || flight.Clash != null) return true;
-            flight.Progress = Math.Min(1f, flight.Progress + dt / Math.Max(0.01f, flight.Duration));
+            float speedMul = FlightSpeedMultiplier(flight);
+            flight.Progress = Math.Min(1f, flight.Progress + dt * speedMul / Math.Max(0.01f, flight.Duration));
             var hits=Path(flight.From,flight.To).hits;
             while(flight.NextHit<hits.Length && hits[flight.NextHit].at<=flight.Progress)
             {

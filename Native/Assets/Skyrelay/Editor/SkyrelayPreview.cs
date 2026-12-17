@@ -350,8 +350,46 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0.18f });
             Snapshot("Monarch-CaptureJuice-LocalUnity.png");
 
-            // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
+            // Shot 5 & 6 (0.2.5 Decrees & Celestial Cards):
+            // Shot 5: Giant tabletop showing 3 Player physical 3D cards, Enemy Monarch 3 crimson card backs + "敌牌 3",
+            // and 3D bare hand pinching & dragging "天火" onto Red Citadel (ZERO laser beam, ZERO HUD overlap!).
             setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.10f });
+            load.Invoke(game, new object[] { 0 });
+            var mCard = (MatchModel)model.GetValue(game);
+            mCard.TestSetHands(
+                new[] { CardKind.Skyfire, CardKind.Conscript, CardKind.IronWall },
+                new[] { CardKind.FrostSeal, CardKind.Thunderstorm, CardKind.ForcedMarch },
+                15f);
+            refresh.Invoke(game, new object[] { 0.02f });
+            Physics.SyncTransforms();
+            targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
+            InteractiveTarget CardTarget(int slot) => Array.Find(targets, t => t.Kind == InteractiveKind.Card && t.Index == slot);
+            Vector3 card0World = CardTarget(0).transform.position;
+            Vector3 redTowerTop = Tower(6).transform.position + boardT.up * (1.25f * boardT.lossyScale.x);
+            Quaternion cardHandRot = Quaternion.Euler(20f, -18f, -10f);
+            // Pinch card 0 ("天火") and drag it directly onto Red Citadel so target lock ring & tooltip glow!
+            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.04f, 22.40f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.04f, 22.70f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.96f, 22.72f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.96f, 22.78f }); // grabs card 0!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.95f, 22.86f });
+            refresh.Invoke(game, new object[] { 0.02f });
+            Snapshot("Decree-HandTable-LocalUnity.png");
+
+            // Shot 6: Release "天火" onto Red Citadel (blazing meteor + fiery explosion!) + IronWall golden dome on Blue Citadel
+            // + Enemy Monarch casts "冰封" showing remaining cards reduced!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 22.90f });
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 22.96f }); // releases -> casts Skyfire!
+            mCard.CastCard(MatchModel.PlayerSide, 1, 0); // cast IronWall on Blue Citadel (slot 1 after Skyfire removed -> IronWall!)
+            mCard.CastCard(2, 0, 1); // enemy casts FrostSeal on upper-left neutral/enemy or wait -> cast FrostSeal on tower 0? No, let's cast ForcedMarch/Thunderstorm or keep Blue clean; cast FrostSeal on neutral? FrostSeal requires EnemyTower so enemy casts on Blue 0 -> instead let enemy cast Thunderstorm so enemy drops 3 -> 2 and lightning flashes!
+            mCard.CastCard(2, 1, -1); // enemy casts Thunderstorm (remaining enemy cards: 3 -> 2!)
+            Vector3 restHandPos = boardT.position + new Vector3(0.24f, -0.02f, -0.22f);
+            setDirect.Invoke(game, new object[] { true, true, restHandPos, Quaternion.Euler(14f, -24f, -8f), 0.06f, 23.02f });
+            refresh.Invoke(game, new object[] { 0.56f });
+            Snapshot("Decree-CastEffect-LocalUnity.png");
+
+            // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
+            setDirect.Invoke(game, new object[] { true, false, restHandPos, dragHandRot, 0f, 23.40f });
             clearTime.Invoke(game, null);
             boardT.position = savedBoardPos;
             boardT.rotation = savedBoardRot;
@@ -451,7 +489,24 @@ namespace Skyrelay.EditorTools
                 "轻戳或捏合开战",
                 "已切换手柄  ·  扳机派兵，双手握持调沙盘",
                 "手部跟踪丢失  ·  已取消本次操作",
-                "自动对局演示  ·  进度已隔离"
+                "自动对局演示  ·  进度已隔离",
+                "征兵", "急行", "铁壁", "天火", "冰封", "雷暴",
+                "紧急增兵", "全军加速", "固守减伤", "重创敌城", "冻塔停产", "敌军减速",
+                "敌牌 3", "敌牌 2", "敌牌 1", "敌牌 0",
+                "施放 烈焰天火  ·  剩余手牌 2 张",
+                "敌王出牌  ·  凛冬冰封（敌牌剩 2）",
+                "敌王出牌  ·  云海雷暴（敌牌剩 1）",
+                "松开释放 天火  ·  重创敌城",
+                "松开全局释放 急行  ·  全军加速",
+                "拖进沙盘中央松开释放  ·  拖回取消",
+                "拖至合法哨塔松开释放  ·  空处松开取消",
+                "冰封 6s", "铁壁 8s",
+                "国策 · 拖至己方蓝塔松开，立刻征召精锐增兵",
+                "国策 · 拖进战场松开，己方全军行军大幅加速",
+                "国策 · 拖至己方蓝塔松开，城防光罩减伤并提速产兵",
+                "天象 · 拖至敌方或中立塔松开，陨石轰塔并焚毁周边敌军",
+                "天象 · 拖至敌方塔松开，冰封城池停产并禁止出兵",
+                "天象 · 拖进战场松开，雷云令敌军减速并承受雷击减员"
             };
             foreach (string phrase in mustRender)
             {
@@ -743,6 +798,134 @@ namespace Skyrelay.EditorTools
             aiFocus.Tick(1.1f);
             if (aiFocus.Flights.FindAll(f => f.Side == 2 && f.To == 0).Count < 2)
                 throw new Exception("Captain AI failed to trigger two-tower coordinated focus fire");
+
+            // 8c. Verify 0.2.5 Decree & Celestial Cards:
+            // (1) Unique 3-card opening draw for both sides (and 0 enemy cards in Tutorial Mission 1).
+            var mDraw0 = new MatchModel(0, Difficulty.Captain);
+            if (mDraw0.PlayerHand.Count != 3 || new System.Collections.Generic.HashSet<CardKind>(mDraw0.PlayerHand).Count != 3)
+                throw new Exception("Player did not draw 3 unique cards on Windport");
+            if (mDraw0.EnemyHand.Count != 3 || new System.Collections.Generic.HashSet<CardKind>(mDraw0.EnemyHand).Count != 3)
+                throw new Exception("Enemy did not draw 3 unique cards on Windport");
+            var mDraw1 = new MatchModel(1, Difficulty.Captain);
+            if (mDraw1.PlayerHand.Count != 3 || mDraw1.EnemyHand.Count != 0)
+                throw new Exception("Tutorial Mission 1 must give Player 3 cards and Enemy 0 cards");
+
+            // (2) Verify all 6 card numerical & state effects!
+            var cfg = SkyrelayBalance.Current;
+            var mFx = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mFx.Towers[0].Units = 12; mFx.Towers[1].Units = 14; mFx.Towers[3].Units = 20;
+            mFx.TestSetHands(new[] { CardKind.Conscript, CardKind.ForcedMarch, CardKind.IronWall }, new CardKind[0], 99f);
+            // Conscript (+8 units)
+            if (!mFx.CastCard(1, 0, 0) || mFx.Towers[0].Units != 12 + cfg.ConscriptUnits)
+                throw new Exception("Conscript card did not add expected ConscriptUnits");
+            // ForcedMarch (+70% speed)
+            if (!mFx.CastCard(1, 0, -1) || !mFx.IsForcedMarchActive(1))
+                throw new Exception("ForcedMarch card did not activate global speed buff");
+            mFx.Send(1, 3, 1);
+            float baseDur = mFx.Flights[0].Duration;
+            mFx.Tick(0.5f);
+            if (mFx.Flights[0].Progress <= (0.5f / baseDur) * 1.45f)
+                throw new Exception("ForcedMarch did not accelerate friendly flight speed");
+            // IronWall (50% siege damage reduction & growth boost)
+            if (!mFx.CastCard(1, 0, 0) || mFx.Towers[0].IronWallUntil <= mFx.Time)
+                throw new Exception("IronWall card did not activate shield buff");
+            if (mFx.PlayerHand.Count != 0) throw new Exception("Player hand did not exhaust to 0 after 3 cards");
+            // Verify IronWall reduces incoming siege attack power by 50%:
+            var mWall = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mWall.Towers[0].Units = 14; mWall.Towers[3].Units = 20;
+            mWall.TestSetHands(new[] { CardKind.IronWall }, new CardKind[0], 99f);
+            mWall.CastCard(1, 0, 0);
+            mWall.Send(3, 0, 2); // 10 enemy units -> under 50% IronWall reduction, attack power = 5!
+            mWall.Tick(3.5f);
+            if (mWall.ReadFront(0).Attack > 6)
+                throw new Exception($"IronWall failed to halve siege damage (got attack={mWall.ReadFront(0).Attack})");
+
+            // Celestial 3 cards: Skyfire, FrostSeal, Thunderstorm
+            var mCel = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mCel.Towers[0].Units = 20; mCel.Towers[3].Units = 20;
+            mCel.TestSetHands(new[] { CardKind.Skyfire, CardKind.FrostSeal, CardKind.Thunderstorm }, new CardKind[0], 99f);
+            mCel.Send(3, 0, 2); // enemy sends 10 -> towers[3] now has 10, enemy flight near tower 3!
+            mCel.Tick(0.25f);
+            int beforeT3 = mCel.Towers[3].Units;
+            int beforeFl = mCel.Flights[0].Units;
+            if (!mCel.CastCard(1, 0, 3) || mCel.Towers[3].Units > beforeT3 - cfg.SkyfireMinDamage)
+                throw new Exception("Skyfire failed to damage target tower");
+            if (mCel.Flights.Count > 0 && mCel.Flights[0].Units >= beforeFl)
+                throw new Exception("Skyfire failed to scorch nearby airborne enemy flight");
+            // FrostSeal stops growth and blocks dispatch
+            if (!mCel.CastCard(1, 0, 3) || mCel.Towers[3].FrozenUntil <= mCel.Time || mCel.CanDispatch(3, 2))
+                throw new Exception("FrostSeal failed to freeze enemy tower dispatch");
+            int frozenUnits = mCel.Towers[3].Units;
+            mCel.Tick(2.0f);
+            if (mCel.Towers[3].Units != frozenUnits)
+                throw new Exception("FrostSeal failed to halt enemy tower growth");
+            // Thunderstorm slows enemy flights and applies lightning tick damage
+            var mStorm = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mStorm.Towers[3].Units = 20;
+            mStorm.TestSetHands(new[] { CardKind.Thunderstorm }, new CardKind[0], 99f);
+            mStorm.Send(3, 0, 2);
+            float eDur = mStorm.Flights[0].Duration;
+            mStorm.CastCard(1, 0, -1);
+            mStorm.Tick(1.6f);
+            if (mStorm.Flights.Count == 0 || mStorm.Flights[0].Progress >= (1.6f / eDur) * 0.72f)
+                throw new Exception("Thunderstorm failed to slow enemy flight");
+            if (mStorm.Flights[0].Units >= 10)
+                throw new Exception("Thunderstorm failed to deal lightning attrition damage");
+
+            // (3) Bare-hand physical card drag-and-drop: empty-air release cancels without consuming; valid release casts 3->2->1->0!
+            load.Invoke(game, new object[] { 2 });
+            var mDragCard = (MatchModel)modelField.GetValue(game);
+            mDragCard.TestSetHands(
+                new[] { CardKind.Skyfire, CardKind.ForcedMarch, CardKind.Conscript },
+                new[] { CardKind.IronWall, CardKind.Skyfire, CardKind.FrostSeal },
+                0.5f);
+            refresh.Invoke(game, new object[] { 0.02f });
+            InteractiveTarget FindCard(int slot) => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
+                t => t.Kind == InteractiveKind.Card && t.Index == slot);
+            Vector3 c0Pos = FindCard(0).transform.position;
+            Vector3 t3Touch = TowerTouch(3);
+            Vector3 t0Touch = TowerTouch(0);
+            Vector3 globalDrop = board.position + board.up * 0.04f;
+            // Drag Skyfire into empty air -> release MUST cancel without consuming!
+            DirectStep(true, c0Pos, 0f, clk); clk += 0.04f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f; // grabbed card 0
+            DirectStep(true, emptyAir2, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.04f;
+            if (mDragCard.PlayerHand.Count != 3) throw new Exception("Dropping targeted card in empty air wrongly consumed card");
+            // Drag Skyfire onto enemy tower 3 -> casts! (3 -> 2)
+            c0Pos = FindCard(0).transform.position;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, t3Touch, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, t3Touch, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, t3Touch, 0.04f, clk); clk += 0.04f;
+            if (mDragCard.PlayerHand.Count != 2) throw new Exception("Bare-hand Skyfire drag-cast failed (expected 2 cards left)");
+            // Drag ForcedMarch (now slot 0) into battlefield center -> casts globally! (2 -> 1)
+            c0Pos = FindCard(0).transform.position;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, globalDrop, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, globalDrop, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, globalDrop, 0.04f, clk); clk += 0.04f;
+            if (mDragCard.PlayerHand.Count != 1 || !mDragCard.IsForcedMarchActive(1))
+                throw new Exception("Bare-hand ForcedMarch global drag-cast failed (expected 1 card left)");
+            // Drag Conscript (now slot 0) onto friendly blue tower 0 -> casts! (1 -> 0)
+            c0Pos = FindCard(0).transform.position;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, t0Touch, 0.95f, clk); clk += 0.04f;
+            DirectStep(true, t0Touch, 0.04f, clk); clk += 0.06f;
+            DirectStep(true, t0Touch, 0.04f, clk); clk += 0.04f;
+            if (mDragCard.PlayerHand.Count != 0) throw new Exception("Bare-hand Conscript drag-cast failed (expected 0 cards left)");
+
+            // (4) Enemy Monarch AI casts a card and EnemyCardsRemaining decrements 3 -> 2!
+            mDragCard.Towers[0].Units = 24;
+            mDragCard.Tick(0.75f);
+            refresh.Invoke(game, new object[] { 0.05f });
+            if (mDragCard.EnemyCardsRemaining != 2)
+                throw new Exception($"Enemy Monarch AI failed to cast card (remaining={mDragCard.EnemyCardsRemaining})");
 
             // 9. Restore desktop layout and verify Optical -> Controller switch hides 3D hand rig, prevents phantom click, and preserves controller gameplay.
             setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.01f });

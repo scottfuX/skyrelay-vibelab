@@ -13,8 +13,13 @@ namespace Skyrelay
         readonly List<Color> colors = new List<Color>(4096);
         readonly List<int> indices = new List<int>(6144);
         readonly List<(Vector3 at, int side, ImpactKind kind, float start)> bursts = new List<(Vector3, int, ImpactKind, float)>();
+        readonly List<(CardKind card, Vector3 at, float start)> cardEffects = new List<(CardKind, Vector3, float)>();
+        readonly List<(Vector3 at, float start)> bolts = new List<(Vector3, float)>();
         static readonly Color Gold = new Color(1, .69f, .21f);
         static readonly Color Ice = new Color(.32f, 1, .86f);
+        static readonly Color Frost = new Color(.44f, .92f, 1f);
+        static readonly Color Ember = new Color(1f, .34f, .09f);
+        static readonly Color Storm = new Color(.68f, .52f, 1f);
         float time;
         Vector3 right, up;
 
@@ -35,6 +40,8 @@ namespace Skyrelay
         {
             mesh.Clear();
             bursts.Clear();
+            cardEffects.Clear();
+            bolts.Clear();
         }
 
         public void Begin(Camera eye, float clock)
@@ -50,6 +57,17 @@ namespace Skyrelay
         public void Burst(Vector3 at, int side, ImpactKind kind)
         {
             if (bursts.Count < 32) bursts.Add((at, side, kind, time));
+        }
+
+        public void CardEffect(CardKind card, Vector3 at)
+        {
+            if (cardEffects.Count < 16) cardEffects.Add((card, at, time));
+            if (card == CardKind.Thunderstorm) Lightning(at);
+        }
+
+        public void Lightning(Vector3 at)
+        {
+            if (bolts.Count < 16) bolts.Add((at, time));
         }
 
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color)
@@ -102,7 +120,8 @@ namespace Skyrelay
         }
 
         public void Island(TowerState tower, Vector3 p, float scale, bool warning, bool selected,
-            bool rallied = false, bool inspired = false, bool criticalDanger = false)
+            bool rallied = false, bool inspired = false, bool criticalDanger = false,
+            bool ironWall = false, bool frozen = false)
         {
             float phase = time + tower.Index * 1.7f;
             if (!tower.Port)
@@ -160,6 +179,38 @@ namespace Skyrelay
                     Star(p + mote, .072f * (1f - mt * .4f), c);
                 }
             }
+            if (ironWall)
+            {
+                // Golden protective shield dome rings around fortified keep.
+                var wallGold = new Color(1f, .80f, .24f, .82f);
+                var wallEdge = new Color(1f, .92f, .58f, .62f);
+                Ripple(p + Vector3.up * .24f, tower.Radius + .04f, .095f, wallGold);
+                Ripple(p + Vector3.up * (.82f * scale), tower.Radius * .86f, .07f, wallEdge);
+                for (int j = 0; j < 6; j++)
+                {
+                    float a = phase * .85f + j * (Mathf.PI / 3f);
+                    Vector3 basePt = p + Radial(a) * (tower.Radius + .06f);
+                    Vector3 w = right * .055f;
+                    var pillar = new Color(1f, .84f, .34f, .46f + .2f * Mathf.Sin(phase * 3.5f + j));
+                    Quad(basePt + Vector3.up * .15f - w, basePt + Vector3.up * (1.28f * scale) - w,
+                         basePt + Vector3.up * (1.28f * scale) + w, basePt + Vector3.up * .15f + w, pillar);
+                }
+            }
+            if (frozen)
+            {
+                // Crystalline frost seal ring + orbiting frost shards.
+                var iceRing = new Color(.44f, .92f, 1f, .90f);
+                Ripple(p + Vector3.up * .18f, tower.Radius + .06f, .105f, iceRing);
+                Ripple(p + Vector3.up * (.64f * scale), tower.Radius * .78f, .065f, new Color(.78f, .98f, 1f, .72f));
+                for (int j = 0; j < 6; j++)
+                {
+                    float a = phase * 1.15f + j * (Mathf.PI / 3f);
+                    var shard = p + Radial(a) * (tower.Radius * .88f) + Vector3.up * (.52f + .28f * Mathf.Sin(phase * 2.4f + j));
+                    var c = j % 2 == 0 ? Frost : Color.white;
+                    c.a = .92f;
+                    Star(shard, .135f, c);
+                }
+            }
             if (tower.Kind == TowerKind.Beacon)
             {
                 for (int j = 0; j < 5; j++)
@@ -183,25 +234,33 @@ namespace Skyrelay
             }
         }
 
-        public void Wake(MatchModel match, FlightState flight)
+        public void Wake(MatchModel match, FlightState flight, bool boosted = false, bool slowed = false)
         {
             Vector2 travel = match.Towers[flight.To].Position - match.Towers[flight.From].Position;
             var normal = new Vector3(-travel.y, 0, travel.x).normalized;
-            var dye = Color.Lerp(Voyage.Factions[flight.Side].linear, Color.white, .18f);
+            var dye = boosted ? Gold : slowed ? Storm : Color.Lerp(Voyage.Factions[flight.Side].linear, Color.white, .18f);
+            int tailSteps = boosted ? 14 : 10;
+            float widthMul = boosted ? .075f : .05f;
             for (int side = -1; side <= 1; side += 2)
             {
                 var last = flight.Position + normal*(side*.17f);
-                for (int j = 1; j <= 10; j++)
+                for (int j = 1; j <= tailSteps; j++)
                 {
-                    float t = j*.1f;
-                    float progress = flight.Progress - .29f*t/flight.Duration;
+                    float t = j / (float)tailSteps;
+                    float progress = flight.Progress - (boosted ? .38f : .29f)*t/flight.Duration;
                     var point = match.FlightPosition(flight, Mathf.Max(progress, 0)) + normal*(side*.17f*(1-t));
                     dye.a = .95f*(1-t);
-                    var w = up*(.05f*(1-t));
+                    var w = up*(widthMul*(1-t));
                     Quad(last-w, last+w, point+w, point-w, dye);
                     if (progress <= 0) break;
                     last = point;
                 }
+            }
+            if (slowed)
+            {
+                var spark = Storm;
+                spark.a = .85f;
+                Star(flight.Position + Vector3.up * .25f + right * (Mathf.Sin(time * 18f + flight.From) * .22f), .095f, spark);
             }
         }
 
@@ -219,8 +278,132 @@ namespace Skyrelay
             }
         }
 
+        void DrawBolt(Vector3 target, float t)
+        {
+            float fade = 1f - t;
+            Vector3 top = target + new Vector3(Mathf.Sin(target.x * 3.1f) * 1.1f, 5.4f, Mathf.Cos(target.z * 2.7f) * 0.9f);
+            Vector3 prev = top;
+            const int segs = 7;
+            for (int s = 1; s <= segs; s++)
+            {
+                float u = s / (float)segs;
+                Vector3 next = Vector3.Lerp(top, target, u);
+                if (s < segs)
+                    next += right * (Mathf.Sin(s * 7.3f + target.x * 5f) * .36f * (1f - u * .4f));
+                Vector3 w = right * (.085f * fade);
+                var c = Color.Lerp(Storm, Color.white, .55f);
+                c.a = fade;
+                Quad(prev - w, prev + w, next + w, next - w, c);
+                prev = next;
+            }
+            var ring = Storm;
+            ring.a = fade * .9f;
+            Ripple(target + Vector3.up * .16f, .35f + t * 1.45f, .10f * fade, ring);
+        }
+
         public void Draw()
         {
+            // Render dramatic Decree & Celestial Card 3D effects (zero extra draw calls / zero GC).
+            for (int i = cardEffects.Count - 1; i >= 0; i--)
+            {
+                var e = cardEffects[i];
+                float dur = e.card == CardKind.Skyfire ? 1.55f : e.card == CardKind.Conscript ? 1.25f : 1.15f;
+                float t = (time - e.start) / dur;
+                if (t >= 1f) { cardEffects.RemoveAt(i); continue; }
+                float ease = 1f - (1f - t) * (1f - t);
+
+                if (e.card == CardKind.Skyfire)
+                {
+                    // Phase 1: Blazing meteor descends from the upper sky (0 .. 0.30).
+                    if (t < 0.32f)
+                    {
+                        float mt = t / 0.32f;
+                        Vector3 skyStart = e.at + new Vector3(2.2f, 5.6f, -1.1f);
+                        Vector3 head = Vector3.Lerp(skyStart, e.at + Vector3.up * .35f, mt * mt);
+                        Vector3 tail = Vector3.Lerp(skyStart, head, 0.55f);
+                        Vector3 w = right * .26f;
+                        Quad(tail - w * .35f, tail + w * .35f, head + w, head - w, new Color(1f, .45f, .10f, .92f));
+                        Star(head, .55f, new Color(1f, .92f, .55f, 1f));
+                    }
+                    // Phase 2: Fiery shockwave crater + blazing ember pillars (0.18 .. 1.0).
+                    if (t >= 0.16f)
+                    {
+                        float bt = (t - 0.16f) / 0.84f;
+                        float be = 1f - (1f - bt) * (1f - bt);
+                        var c1 = Ember; c1.a = (1f - bt) * .95f;
+                        var c2 = Gold; c2.a = (1f - bt) * .90f;
+                        Ripple(e.at + Vector3.up * .18f, .45f + be * 2.55f, .24f * (1f - bt), c1);
+                        Ripple(e.at + Vector3.up * .30f, .25f + be * 1.90f, .18f * (1f - bt), c2);
+                        for (int j = 0; j < 34; j++)
+                        {
+                            var dir = Radial(j * 2.399f);
+                            var sp = e.at + dir * (.35f + be * (1.25f + (j % 5) * .36f));
+                            sp.y += .22f + (2.4f + (j % 4) * .65f) * bt * (1f - bt * .65f);
+                            var col = j % 3 == 0 ? Color.white : j % 3 == 1 ? Gold : Ember;
+                            col.a = (1f - bt) * .95f;
+                            Star(sp, (.16f + .05f * (j % 3)) * (1f - bt * .6f), col);
+                        }
+                    }
+                }
+                else if (e.card == CardKind.Conscript)
+                {
+                    var beamCol = new Color(1f, .86f, .38f, (1f - t) * .78f);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float a = time * 1.8f + k * (Mathf.PI * .5f);
+                        Vector3 offset = Radial(a) * (.48f * (1f - t * .35f));
+                        Vector3 w = right * (.18f * (1f - t * .4f));
+                        Quad(e.at + offset - w, e.at + offset + Vector3.up * (3.6f * ease) - w,
+                             e.at + offset + Vector3.up * (3.6f * ease) + w, e.at + offset + w, beamCol);
+                    }
+                    Ripple(e.at + Vector3.up * .20f, .35f + ease * 1.75f, .16f * (1f - t), beamCol);
+                    for (int j = 0; j < 18; j++)
+                    {
+                        float a = j * 1.7f + time * 2.2f;
+                        var sp = e.at + Radial(a) * (.45f + (j % 4) * .24f) + Vector3.up * (.25f + ease * (2.6f + (j % 3) * .6f));
+                        var c = j % 2 == 0 ? Gold : Color.white; c.a = 1f - t;
+                        Star(sp, .13f * (1f - t * .5f), c);
+                    }
+                }
+                else if (e.card == CardKind.FrostSeal)
+                {
+                    var col = Frost; col.a = (1f - t) * .95f;
+                    Ripple(e.at + Vector3.up * .20f, .30f + ease * 1.95f, .18f * (1f - t), col);
+                    for (int j = 0; j < 20; j++)
+                    {
+                        var sp = e.at + Radial(j * 1.9f) * (.55f + ease * 1.35f) + Vector3.up * (.3f + (j % 4) * .35f);
+                        var c = j % 2 == 0 ? Frost : Color.white; c.a = 1f - t;
+                        Star(sp, .16f * (1f - t * .45f), c);
+                    }
+                }
+                else if (e.card == CardKind.IronWall)
+                {
+                    var col = Gold; col.a = (1f - t) * .92f;
+                    Ripple(e.at + Vector3.up * .26f, .40f + ease * 1.85f, .20f * (1f - t), col);
+                    Ripple(e.at + Vector3.up * .95f, .30f + ease * 1.45f, .14f * (1f - t), new Color(1f, .95f, .62f, (1f - t) * .85f));
+                }
+                else if (e.card == CardKind.ForcedMarch)
+                {
+                    var col = Ice; col.a = (1f - t) * .85f;
+                    Ripple(e.at + Vector3.up * .35f, .80f + ease * 5.2f, .24f * (1f - t), col);
+                    var g = Gold; g.a = (1f - t) * .80f;
+                    Ripple(e.at + Vector3.up * .55f, .40f + ease * 4.2f, .18f * (1f - t), g);
+                }
+                else if (e.card == CardKind.Thunderstorm)
+                {
+                    var col = Storm; col.a = (1f - t) * .85f;
+                    Ripple(e.at + Vector3.up * .35f, .70f + ease * 5.4f, .24f * (1f - t), col);
+                }
+            }
+
+            for (int i = bolts.Count - 1; i >= 0; i--)
+            {
+                var b = bolts[i];
+                float t = (time - b.start) / 0.42f;
+                if (t >= 1f) { bolts.RemoveAt(i); continue; }
+                DrawBolt(b.at, t);
+            }
+
             for (int i = bursts.Count - 1; i >= 0; i--)
             {
                 var b = bursts[i];

@@ -120,7 +120,9 @@ namespace Skyrelay
             bool blocked = Aiming && preview.Routes > 0 && Selected(tower.Index) && routes[tower.Index].Sent == 0 && tower.Index != hoverTower;
             bool objective = tower.Index == match.Goal.Site;
             bool inspired = ours && !Finished && tower.InspireUntil > match.Time;
-            view.Signal.gameObject.SetActive(!Finished && (siege || view.Warned || focus || blocked || objective || inspired));
+            bool frozen = !Finished && tower.FrozenUntil > match.Time;
+            bool ironWall = !Finished && tower.IronWallUntil > match.Time;
+            view.Signal.gameObject.SetActive(!Finished && (siege || view.Warned || focus || blocked || objective || inspired || frozen || ironWall));
             if (!view.Signal.gameObject.activeSelf)
             {
                 view.SignalBounds = default;
@@ -143,6 +145,8 @@ namespace Skyrelay
                 else
                     Signal(view, $"{(ours ? "援" : "攻")} {preview.Power}  {preview.Duration:F1}s", ours ? "action" : "navy");
             }
+            else if (frozen)
+                Signal(view, $"冰封 {Mathf.CeilToInt(tower.FrozenUntil - match.Time)}s", "navy");
             else if (contested)
                 Signal(view, $"来袭 {front.EnemyWave}", "alert");
             else if (siege)
@@ -153,6 +157,8 @@ namespace Skyrelay
                 Signal(view, $"危城 {front.Incoming}", "alert");
             else if (threat)
                 Signal(view, $"来袭 {front.Incoming}", "alert");
+            else if (ironWall)
+                Signal(view, $"铁壁 {Mathf.CeilToInt(tower.IronWallUntil - match.Time)}s", "action");
             else if (objective)
                 Signal(view, BattleGoal.Name(match.Goal.Type), "objectivePin");
             else
@@ -332,8 +338,24 @@ namespace Skyrelay
             else if (Finished) Show(match.State == MatchState.Won ? "胜利" : "失守", $"用时 {match.Time:F1} 秒  ·  派兵 {match.Orders} 次");
             else if (paused) Show("暂停", "金格可派兵  ·  每 5 秒恢复一格");
             else if (grabbing) Show("沙盘", "移动双手调整位置、角度和大小");
+            else if (GetCardDraggingHand() is HandState cardHand)
+            {
+                var spec = CardCatalog.Get(cardHand.HeldCardKind);
+                if (cardHand.CardTargetTower >= 0)
+                    Show("施放", $"松开释放 {spec.Title}  ·  {spec.ShortHint}");
+                else if (cardHand.CardGlobalArmed)
+                    Show("施放", $"松开全局释放 {spec.Title}  ·  {spec.ShortHint}");
+                else
+                    Show(spec.Title, spec.Target == CardTargetMode.Global ? "拖进沙盘中央松开释放  ·  拖回取消" : "拖至合法哨塔松开释放  ·  空处松开取消");
+            }
             else if (Aiming) ShowRoute();
             else if (clock < noticeUntil) Show("提示", notice, true);
+            else if ((activeHand?.Hover ?? desktopHover ?? rightHand.Hover ?? leftHand.Hover) is InteractiveTarget hoveredCard &&
+                     hoveredCard.Kind == InteractiveKind.Card && hoveredCard.Index >= 0 && hoveredCard.Index < match.PlayerHand.Count)
+            {
+                var spec = CardCatalog.Get(match.PlayerHand[hoveredCard.Index]);
+                Show(spec.Title, spec.Tooltip);
+            }
             else if (selected != 0 || collecting)
             {
                 int count = 0, units = 0;

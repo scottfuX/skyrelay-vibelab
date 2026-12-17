@@ -7,7 +7,8 @@ namespace Skyrelay
         None,
         Tower,
         Button,
-        Mission
+        Mission,
+        Card
     }
 
     public sealed class InteractiveTarget : MonoBehaviour

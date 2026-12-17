@@ -134,6 +134,11 @@ namespace Skyrelay
             public int PressSource = -1;
             public bool PressConsumed;
             public bool RalliedMulti;
+            public int HeldCardSlot = -1;
+            public CardKind HeldCardKind;
+            public bool CardDragging;
+            public int CardTargetTower = -1;
+            public bool CardGlobalArmed;
         }
 
         const float InitialBoardScale = 0.095f;
@@ -299,15 +304,16 @@ namespace Skyrelay
                 titleText.transform.localPosition = new Vector3(-4.55f, 3.65f, 5.25f);
                 scoreText.transform.localPosition = new Vector3(2.25f, 3.65f, 5.25f);
                 goalText.transform.localPosition = new Vector3(0f, 2.85f, 4.85f);
-                detailText.transform.localPosition = new Vector3(0f, -.52f, -5.15f);
-                SetButtonPos("group", new Vector3(-5.05f, -.52f, -5.15f));
-                SetButtonPos("difficulty", new Vector3(5.05f, -.52f, -5.15f));
-                SetButtonPos("rules", new Vector3(-5.05f, -.52f, -5.15f));
-                SetButtonPos("map", new Vector3(-2.95f, -.92f, -6.10f));
-                SetButtonPos("pause", new Vector3(-.98f, -.92f, -6.10f));
-                SetButtonPos("reset", new Vector3(.98f, -.92f, -6.10f));
-                SetButtonPos("next", new Vector3(2.95f, -.92f, -6.10f));
+                detailText.transform.localPosition = new Vector3(0f, -.52f, -4.88f);
+                SetButtonPos("group", new Vector3(-5.05f, -.52f, -4.88f));
+                SetButtonPos("difficulty", new Vector3(5.05f, -.52f, -4.88f));
+                SetButtonPos("rules", new Vector3(-5.05f, -.52f, -4.88f));
+                SetButtonPos("pause", new Vector3(-5.95f, -.98f, -6.08f));
+                SetButtonPos("map", new Vector3(-4.15f, -.98f, -6.08f));
+                SetButtonPos("reset", new Vector3(4.15f, -.98f, -6.08f));
+                SetButtonPos("next", new Vector3(5.95f, -.98f, -6.08f));
                 if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.52f, -1.90f);
+                ApplyCardTrayLayout(true);
                 Transform menuTitle = menuRoot.Find("Menu Title");
                 if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.15f, 3.15f);
                 for (int i = 0; i < missionButtons.Count; i++)
@@ -332,6 +338,7 @@ namespace Skyrelay
                 SetButtonPos("difficulty", new Vector3(5.18f, -.59f, -5.56f));
                 SetButtonPos("rules", new Vector3(-5.18f, -.59f, -5.56f));
                 if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.95f, -1.35f);
+                ApplyCardTrayLayout(false);
                 Transform menuTitle = menuRoot.Find("Menu Title");
                 if (menuTitle) menuTitle.localPosition = new Vector3(0f, 3.27f, 4f);
                 for (int i = 0; i < missionButtons.Count; i++)
@@ -381,6 +388,7 @@ namespace Skyrelay
             }
             menuRoot.gameObject.SetActive(false);
             CreateContinueMedallion();
+            CreateCardViews();
             if (giantTabletop) ApplyHudLayout(true);
         }
 
@@ -510,6 +518,15 @@ namespace Skyrelay
             match.Impact += effects.Burst;
             match.TowerImpact += OnTowerImpact;
             match.AirClash += OnAirClash;
+            match.CardCast += OnCardCast;
+            match.LightningStrike += OnLightningStrike;
+            enemyRevealActive = false;
+            if (enemyRevealView != null) enemyRevealView.Root.SetActive(false);
+            towerShakeUntil = -10f;
+            if (towerRoot != null) towerRoot.localPosition = Vector3.zero;
+            CancelHeldCard(leftHand, false);
+            CancelHeldCard(rightHand, false);
+            CancelHeldCard(mouseHand, false);
             fronts = new Front[match.Towers.Count];
             routes = new DispatchPreview[match.Towers.Count];
             voyage.Region(match.Map.region,mission==0);
@@ -725,8 +742,9 @@ namespace Skyrelay
             hand.Rig?.SetVisible(false);
             HideDragArcs(hand);
             if (now - hand.OpticalLostAt < OpticalLostTimeout) return;
-            bool hadPending = hand.PressSource >= 0 || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
+            bool hadPending = hand.PressSource >= 0 || hand.CardDragging || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
             hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.EmptyPinch = hand.DragMoved = hand.RalliedMulti = false;
+            CancelHeldCard(hand, false);
             hand.OpticalLostAt = -1f;
             hand.PressSource = -1;
             hand.PressConsumed = true;
@@ -754,6 +772,7 @@ namespace Skyrelay
                 hand.PressSource = -1;
                 hand.PressConsumed = true;
                 hand.PokeTarget = null;
+                CancelHeldCard(hand, false);
                 hand.Stable = now;
                 hand.SwitchGuardUntil = now + ModeSwitchGuardSeconds;
                 if (wasController && activeHand == hand) ClearSelection();
@@ -820,6 +839,7 @@ namespace Skyrelay
                         hand.PressSource = -1;
                         hand.PressConsumed = true;
                         hand.PokeTarget = null;
+                        CancelHeldCard(hand, false);
                         hand.Rig?.SetVisible(false);
                         hand.SwitchGuardUntil = InputNow + ModeSwitchGuardSeconds;
                         if (activeHand == hand) ClearSelection();
@@ -900,9 +920,31 @@ namespace Skyrelay
 
             if (hand.Optical)
             {
-                // Giant Mode Bare-Hand: ZERO long pointer beam! Direct 3D proximity on buildings + one-stroke multi-tower rally + direct finger poke on HUD.
+                // Giant Mode Bare-Hand: ZERO long pointer beam! Direct 3D proximity on buildings & cards + one-stroke multi-tower rally + direct finger poke on HUD.
                 hand.Beam.gameObject.SetActive(false);
                 hand.Tip.SetActive(false);
+
+                if (hand.CardDragging)
+                {
+                    HideDragArcs(hand);
+                    hand.PokeTarget = null;
+                    UpdateHeldCardState(hand, hand.PinchWorldPosition);
+                    hand.Hover = hand.CardTargetTower >= 0 && hand.CardTargetTower < towerViews.Count
+                        ? towerViews[hand.CardTargetTower].Root.GetComponent<InteractiveTarget>()
+                        : null;
+                    hand.HitPoint = hand.PinchWorldPosition;
+                    if (hand.PinchOrb)
+                    {
+                        hand.PinchOrb.SetActive(!grabbing);
+                        hand.PinchOrb.transform.position = hand.PinchWorldPosition;
+                        hand.PinchOrb.transform.localScale = Vector3.one * 0.0105f;
+                        if (hand.PinchMaterial)
+                            hand.PinchMaterial.color = (hand.CardTargetTower >= 0 || hand.CardGlobalArmed)
+                                ? CardCatalog.Get(hand.HeldCardKind).Accent
+                                : Honey;
+                    }
+                    return;
+                }
 
                 bool dragging = IsDraggingTower(hand);
                 if (dragging && Vector3.Distance(hand.PinchWorldPosition, hand.DragStartWorld) > 0.055f)
@@ -967,8 +1009,22 @@ namespace Skyrelay
             InteractiveTarget cTarget;
             Vector3 cPoint;
             Pick(ray, out cTarget, out cPoint);
-            hand.Hover = cTarget;
-            hand.HitPoint = cPoint;
+            if (hand.CardDragging)
+            {
+                if (cTarget == null && boardRoot != null)
+                {
+                    Plane boardPlane = new Plane(boardRoot.up, boardRoot.position);
+                    if (boardPlane.Raycast(ray, out float enter)) cPoint = ray.GetPoint(enter);
+                }
+                hand.Hover = cTarget;
+                hand.HitPoint = cPoint;
+                UpdateHeldCardState(hand, cPoint);
+            }
+            else
+            {
+                hand.Hover = cTarget;
+                hand.HitPoint = cPoint;
+            }
             Vector3 end = cTarget != null ? cPoint : ray.GetPoint(1.15f);
             bool showBeam = !grabbing;
             hand.Beam.gameObject.SetActive(showBeam);
@@ -1063,9 +1119,16 @@ namespace Skyrelay
                 }
             }
 
-            // 2. Direct 3D proximity on HUD buttons & mission cards (when not actively dragging a tower).
+            // 2. Direct 3D proximity on player Decree/Celestial cards & HUD buttons (when not actively dragging a tower).
             if (!dragging)
             {
+                InteractiveTarget cardHit = FindNearCard(worldPoint, 0.28f, 0.36f, 0.72f, out Vector3 cardPoint, out float cardDist);
+                if (cardHit != null && (target == null || cardDist < bestScore))
+                {
+                    bestScore = cardDist;
+                    target = cardHit;
+                    snapPoint = cardPoint;
+                }
                 InteractiveTarget uiHit = FindNearButton(worldPoint, 0.35f, 0.45f, 0.85f, out Vector3 uiPoint, out float uiDist);
                 if (uiHit != null && (target == null || uiDist < bestScore))
                 {
@@ -1306,6 +1369,17 @@ namespace Skyrelay
             InteractiveTarget target;
             Vector3 point;
             Pick(ray, out target, out point);
+            if (mouseHand.CardDragging)
+            {
+                if (target == null && boardRoot != null)
+                {
+                    Plane boardPlane = new Plane(boardRoot.up, boardRoot.position);
+                    if (boardPlane.Raycast(ray, out float enter)) point = ray.GetPoint(enter);
+                }
+                mouseHand.Hover = target;
+                mouseHand.HitPoint = point;
+                UpdateHeldCardState(mouseHand, point);
+            }
             desktopHover = target;
             if (mouse.leftButton.wasPressedThisFrame)
             {
@@ -1374,6 +1448,20 @@ namespace Skyrelay
                 Pulse(hand, 0.2f);
                 return;
             }
+            if (target.Kind == InteractiveKind.Card)
+            {
+                if (paused || menuOpen || grabbing || Finished) return;
+                if (target.Index < 0 || target.Index >= match.PlayerHand.Count) return;
+                ClearSelection();
+                hand.HeldCardSlot = target.Index;
+                hand.HeldCardKind = match.PlayerHand[target.Index];
+                hand.CardDragging = true;
+                hand.PressConsumed = false;
+                battleAudio?.PlayCardPick(false);
+                Pulse(hand, 0.14f);
+                UpdateHeldCardState(hand, hand.Optical ? hand.PinchWorldPosition : hand.HitPoint);
+                return;
+            }
             if (paused || menuOpen || grabbing || Finished || target.Kind != InteractiveKind.Tower) return;
             int index = target.Index;
             TowerState tower = match.Towers[index];
@@ -1428,6 +1516,27 @@ namespace Skyrelay
         {
             hand.EmptyPinch = false;
             HideDragArcs(hand);
+            if (hand.CardDragging)
+            {
+                if (!paused && !menuOpen && !grabbing && !Finished && match != null)
+                {
+                    UpdateHeldCardState(hand, hand.Optical ? hand.PinchWorldPosition : hand.HitPoint);
+                    var spec = CardCatalog.Get(hand.HeldCardKind);
+                    bool castOk = false;
+                    if (spec.Target == CardTargetMode.Global && hand.CardGlobalArmed)
+                        castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, -1);
+                    else if (spec.Target != CardTargetMode.Global && hand.CardTargetTower >= 0)
+                        castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, hand.CardTargetTower);
+                    CancelHeldCard(hand, !castOk);
+                }
+                else
+                {
+                    CancelHeldCard(hand, false);
+                }
+                hand.DragMoved = false;
+                hand.RalliedMulti = false;
+                return;
+            }
             if (paused || menuOpen || grabbing || Finished || collecting || hand.PressConsumed || !Selected(hand.PressSource))
             {
                 hand.DragMoved = false;
@@ -1671,6 +1780,7 @@ namespace Skyrelay
             for (int i = 0; i < match.Towers.Count && i < towerViews.Count; i++) RefreshTower(match.Towers[i], towerViews[i]);
             if (!menuOpen) PlaceSignals();
             RefreshFlights();
+            RefreshCardViews(dt);
             effects.Draw();
             RefreshInterface();
         }
@@ -1754,8 +1864,10 @@ namespace Skyrelay
             float bounceLift = Mathf.Max(0f, pulseKick) * 0.42f;
             anchored.y = tower.Height + hoverLift + bounceLift + Mathf.Sin(clock * 0.85f + tower.Index * 0.9f) * 0.035f;
             view.Root.transform.localPosition = anchored;
+            bool ironWall = tower.IronWallUntil > match.Time;
+            bool frozen = tower.FrozenUntil > match.Time;
             effects.Island(tower, anchored, view.Keep.localScale.x, view.Warned, Selected(tower.Index),
-                rallied, inspired, view.CriticalDanger);
+                rallied, inspired, view.CriticalDanger, ironWall, frozen);
         }
 
         void RefreshFlights()
@@ -1797,7 +1909,12 @@ namespace Skyrelay
                 }
                 else
                 {
-                    if (flight.Clash == null) effects.Wake(match, flight);
+                    if (flight.Clash == null)
+                    {
+                        bool boosted = match.IsForcedMarchActive(flight.Side);
+                        bool slowed = match.AnyThunderstormActive() && !match.IsThunderstormActive(flight.Side);
+                        effects.Wake(match, flight, boosted, slowed);
+                    }
                     else
                     {
                         effects.ClashSparks(flight.Clash.Position);
@@ -1942,6 +2059,7 @@ namespace Skyrelay
         {
             deck?.Dispose();
             battleAudio?.Dispose();
+            DisposeCardViews();
             RemoveView(course);
             RemoveView(medallionGoldMat);
             RemoveView(medallionWinMat);

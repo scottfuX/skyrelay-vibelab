@@ -28,6 +28,14 @@ namespace Skyrelay
         readonly AudioClip buttonClip;
         readonly AudioClip winClip;
         readonly AudioClip loseClip;
+        readonly AudioClip cardPickClip;
+        readonly AudioClip skyfireClip;
+        readonly AudioClip frostClip;
+        readonly AudioClip thunderClip;
+        readonly AudioClip conscriptClip;
+        readonly AudioClip marchClip;
+        readonly AudioClip ironWallClip;
+        readonly AudioClip enemyCardClip;
 
         static readonly float[] RallyScale = { 1.00f, 1.122f, 1.260f, 1.335f, 1.498f, 1.682f, 1.888f };
 
@@ -64,6 +72,14 @@ namespace Skyrelay
             buttonClip = Register(BuildButtonClick());
             winClip = Register(BuildVictoryFanfare());
             loseClip = Register(BuildDefeatCadence());
+            cardPickClip = Register(BuildCardPick());
+            skyfireClip = Register(BuildSkyfire());
+            frostClip = Register(BuildFrostSeal());
+            thunderClip = Register(BuildThunderstorm());
+            conscriptClip = Register(BuildConscript());
+            marchClip = Register(BuildForcedMarch());
+            ironWallClip = Register(BuildIronWall());
+            enemyCardClip = Register(BuildEnemyCardReveal());
         }
 
         AudioClip Register(AudioClip clip)
@@ -123,6 +139,33 @@ namespace Skyrelay
         public void PlayButton() => uiSource?.PlayOneShot(buttonClip, 0.85f);
         public void PlayWin() => uiSource?.PlayOneShot(winClip, 0.95f);
         public void PlayLose() => uiSource?.PlayOneShot(loseClip, 0.90f);
+
+        public void PlayCardPick(bool cancelReturn = false)
+        {
+            if (uiSource == null || cardPickClip == null) return;
+            uiSource.pitch = cancelReturn ? 0.84f : 1.08f;
+            uiSource.PlayOneShot(cardPickClip, cancelReturn ? 0.55f : 0.82f);
+            uiSource.pitch = 1f;
+        }
+
+        public void PlayCardCast(CardKind card, Vector3 worldPos)
+        {
+            AudioClip clip = card switch
+            {
+                CardKind.Skyfire => skyfireClip,
+                CardKind.FrostSeal => frostClip,
+                CardKind.Thunderstorm => thunderClip,
+                CardKind.Conscript => conscriptClip,
+                CardKind.ForcedMarch => marchClip,
+                _ => ironWallClip
+            };
+            PlaySpatial(clip, worldPos, 0.96f, 1f);
+        }
+
+        public void PlayEnemyCardReveal(Vector3 worldPos)
+        {
+            PlaySpatial(enemyCardClip, worldPos, 0.92f, 1f);
+        }
 
         static float PseudoNoise(int i)
         {
@@ -276,6 +319,105 @@ namespace Skyrelay
                 float f = t < 0.20f ? 220f : 164.81f;
                 float w = Mathf.Sin(2f * Mathf.PI * f * t) + 0.3f * Mathf.Sin(2f * Mathf.PI * f * 1.5f * t);
                 return w * env * 0.44f;
+            });
+        }
+
+        static AudioClip BuildCardPick()
+        {
+            return MakeClip("CardPick", 0.08f, (i, t) =>
+            {
+                float env = Mathf.Min(1f, t * 260f) * Mathf.Exp(-t * 42f);
+                float snap = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(420f, 880f, t * 12f) * t) * 0.48f;
+                float rustle = PseudoNoise(i) * Mathf.Exp(-t * 75f) * 0.28f;
+                return (snap + rustle) * env * 0.55f;
+            });
+        }
+
+        static AudioClip BuildSkyfire()
+        {
+            return MakeClip("CardSkyfire", 0.68f, (i, t) =>
+            {
+                float whistle = t < 0.24f
+                    ? Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(980f, 220f, t / 0.24f) * t) * Mathf.Min(1f, t * 25f) * (1f - t / 0.24f) * 0.34f
+                    : 0f;
+                float bt = Mathf.Max(0f, t - 0.16f);
+                float boom = t >= 0.16f
+                    ? (Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(118f, 42f, Mathf.Min(1f, bt * 4f)) * bt) * 0.62f +
+                       PseudoNoise(i) * 0.44f) * Mathf.Exp(-bt * 6.5f)
+                    : 0f;
+                return (whistle + boom) * 0.62f;
+            });
+        }
+
+        static AudioClip BuildFrostSeal()
+        {
+            return MakeClip("CardFrostSeal", 0.52f, (i, t) =>
+            {
+                float env = Mathf.Min(1f, t * 140f) * Mathf.Exp(-t * 7.5f);
+                float chime = Mathf.Sin(2f * Mathf.PI * 1318.5f * t) * 0.32f +
+                              Mathf.Sin(2f * Mathf.PI * 1760f * t) * 0.28f +
+                              Mathf.Sin(2f * Mathf.PI * 2637f * t) * Mathf.Exp(-t * 14f) * 0.24f;
+                float crack = PseudoNoise(i) * Mathf.Exp(-t * 50f) * 0.24f;
+                return (chime + crack) * env * 0.52f;
+            });
+        }
+
+        static AudioClip BuildThunderstorm()
+        {
+            return MakeClip("CardThunderstorm", 0.65f, (i, t) =>
+            {
+                float crack = PseudoNoise(i) * Mathf.Exp(-t * 28f) * 0.55f;
+                float rumble = (Mathf.Sin(2f * Mathf.PI * 68f * t) * 0.45f + PseudoNoise(i / 4) * 0.42f) *
+                               Mathf.Min(1f, t * 18f) * Mathf.Exp(-t * 4.8f);
+                return (crack + rumble) * 0.58f;
+            });
+        }
+
+        static AudioClip BuildConscript()
+        {
+            return MakeClip("CardConscript", 0.46f, (i, t) =>
+            {
+                float f = t < 0.12f ? 392f : t < 0.24f ? 523.25f : 659.25f;
+                float env = Mathf.Min(1f, t * 35f) * Mathf.Pow(Mathf.Clamp01(1f - t / 0.46f), 1.3f);
+                float horn = Mathf.Sin(2f * Mathf.PI * f * t) + 0.36f * Mathf.Sin(2f * Mathf.PI * f * 2f * t);
+                return horn * env * 0.40f;
+            });
+        }
+
+        static AudioClip BuildForcedMarch()
+        {
+            return MakeClip("CardForcedMarch", 0.42f, (i, t) =>
+            {
+                float f = t < 0.14f ? 440f : 587.33f;
+                float env = Mathf.Min(1f, t * 45f) * Mathf.Pow(Mathf.Clamp01(1f - t / 0.42f), 1.25f);
+                float wind = PseudoNoise(i) * Mathf.Exp(-t * 9f) * 0.16f;
+                float brass = (Mathf.Sin(2f * Mathf.PI * f * t) + 0.38f * Mathf.Sin(2f * Mathf.PI * f * 1.5f * t)) * 0.40f;
+                return (brass + wind) * env;
+            });
+        }
+
+        static AudioClip BuildIronWall()
+        {
+            return MakeClip("CardIronWall", 0.48f, (i, t) =>
+            {
+                float env = Mathf.Min(1f, t * 220f) * Mathf.Exp(-t * 7.5f);
+                float clang = Mathf.Sin(2f * Mathf.PI * 330f * t) * 0.44f +
+                              Mathf.Sin(2f * Mathf.PI * 660f * t) * 0.28f +
+                              Mathf.Sin(2f * Mathf.PI * 987.7f * t) * Mathf.Exp(-t * 16f) * 0.22f;
+                return clang * env * 0.56f;
+            });
+        }
+
+        static AudioClip BuildEnemyCardReveal()
+        {
+            return MakeClip("EnemyCardReveal", 0.54f, (i, t) =>
+            {
+                float env = Mathf.Min(1f, t * 26f) * Mathf.Pow(Mathf.Clamp01(1f - t / 0.54f), 1.3f);
+                float f = t < 0.22f ? 146.83f : 138.59f; // Menacing D3 -> C#3 brass/drum sting
+                float brass = Mathf.Sin(2f * Mathf.PI * f * t) + 0.45f * Mathf.Sin(2f * Mathf.PI * f * 2f * t) +
+                              0.22f * Mathf.Sin(2f * Mathf.PI * f * 3f * t);
+                float drum = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(105f, 52f, Mathf.Min(1f, t * 8f)) * t) * Mathf.Exp(-t * 12f) * 0.5f;
+                return (brass * 0.34f + drum) * env * 0.62f;
             });
         }
 
