@@ -99,7 +99,7 @@ namespace Skyrelay
                 demoCaptureCam.backgroundColor = eye != null ? eye.backgroundColor : new Color(0.025f, 0.07f, 0.13f);
                 demoCaptureCam.nearClipPlane = 0.025f;
                 demoCaptureCam.farClipPlane = 85f;
-                demoCaptureCam.fieldOfView = 57f;
+                demoCaptureCam.fieldOfView = 52f;
                 demoCaptureCam.stereoTargetEye = StereoTargetEyeMask.None;
                 demoCaptureCam.depth = -10f;
                 demoCaptureCam.targetTexture = demoCaptureRt;
@@ -157,18 +157,14 @@ namespace Skyrelay
             {
                 Vector3 giantHead = new Vector3(0f, 1.56f, 0f);
                 PlaceGiantTabletop(giantHead, 0f);
-                demoCaptureCam.transform.position = giantHead + new Vector3(0f, 0.17f, -0.09f);
-                demoCaptureCam.transform.rotation = Quaternion.LookRotation((boardRoot.position + Vector3.down * 0.035f) - demoCaptureCam.transform.position, Vector3.up);
+                demoCaptureCam.transform.position = giantHead + new Vector3(0f, 0.16f, -0.20f);
+                demoCaptureCam.transform.rotation = Quaternion.LookRotation((boardRoot.position + new Vector3(0f, 0.01f, -0.01f)) - demoCaptureCam.transform.position, Vector3.up);
                 return;
             }
             if (eye == null) return;
-            Transform cam = eye.transform;
-            // Anchor diorama directly in front of live headset camera forward/up so single-eye renders
-            // are centered and unclipped even when the headset rests flat on a desk.
-            boardRoot.position = cam.position + cam.forward * 0.66f + cam.up * 0.015f;
-            boardRoot.rotation = cam.rotation * Quaternion.Euler(-52.2f, 0f, 0f);
-            boardRoot.localScale = Vector3.one * GiantBoardScale;
-            if (hudRoot != null) ApplyHudLayout(true);
+            // Keep the tabletop strictly HORIZONTAL (XZ plane, zero wall tilt!) slightly below eye level
+            // using only the headset's horizontal yaw so the viewer naturally looks down ~33° like a giant.
+            PlaceGiantTabletop(eye.transform.position, eye.transform.eulerAngles.y);
         }
 
         void StartDemoStage(int stageIndex)
@@ -226,10 +222,8 @@ namespace Skyrelay
         void DemoPoseHand(Vector3 worldPos, float pinchStrength, float dt)
         {
             demoSimTime += Mathf.Max(0.016f, dt);
-            Camera cam = DemoCamera;
-            Quaternion rot = demoCaptureFrames
-                ? Quaternion.Euler(26f, -38f, -12f)
-                : (cam != null ? cam.transform.rotation * Quaternion.Euler(22f, -20f, -8f) : Quaternion.Euler(22f, -20f, -8f));
+            Quaternion boardYaw = boardRoot != null ? boardRoot.rotation : Quaternion.identity;
+            Quaternion rot = boardYaw * Quaternion.Euler(34f, -24f, -10f);
             TestSetOpticalHandDirect(true, true, worldPos, rot, pinchStrength, demoSimTime);
         }
 

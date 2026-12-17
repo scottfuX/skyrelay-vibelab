@@ -230,8 +230,8 @@ namespace Skyrelay
             if (playerCardsRoot == null) return;
             if (giant)
             {
-                playerCardsRoot.localPosition = new Vector3(0f, -0.98f, -6.08f);
-                enemyCardsRoot.localPosition = new Vector3(6.25f, 3.22f, 5.25f);
+                playerCardsRoot.localPosition = new Vector3(0f, 0.06f, -6.55f);
+                enemyCardsRoot.localPosition = new Vector3(5.85f, 3.10f, 5.15f);
             }
             else
             {
@@ -362,7 +362,10 @@ namespace Skyrelay
                 view.Root.transform.localPosition = view.CurrentLocalPos;
                 float scale = held ? 0.90f : hovered ? 1.12f : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
-                if (eye != null) view.Visual.rotation = eye.transform.rotation;
+                if (giantTabletop && !held && boardRoot != null)
+                    view.Visual.rotation = boardRoot.rotation * Quaternion.Euler(42f, 0f, 0f);
+                else if (eye != null)
+                    view.Visual.rotation = eye.transform.rotation;
                 view.FrameRenderer.sharedMaterial = (hovered || held) ? cardGoldBrightMat : cardGoldMat;
             }
 
@@ -419,7 +422,7 @@ namespace Skyrelay
                     enemyRevealView.Root.SetActive(true);
                     BindCardFace(enemyRevealView, enemyRevealKind);
                     Vector3 startLocal = enemyCardsRoot.localPosition;
-                    Vector3 midLocal = new Vector3(0f, 3.05f, 3.35f);
+                    Vector3 midLocal = new Vector3(0f, 2.82f, 2.55f);
                     Vector3 pos = t < 0.72f
                         ? Vector3.Lerp(startLocal, midLocal, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.30f)))
                         : Vector3.Lerp(midLocal, enemyRevealEndLocal, Mathf.SmoothStep(0f, 1f, (t - 0.72f) / 0.28f));

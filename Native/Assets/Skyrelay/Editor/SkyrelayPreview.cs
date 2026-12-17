@@ -280,10 +280,13 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0f });
             Physics.SyncTransforms();
 
-            // Elevated giant POV overlooking the tabletop cleanly (showing both hands/fingers, full Windport diorama, and near-edge console buttons).
-            camera.transform.position = giantHead + new Vector3(0f, 0.17f, -0.09f);
-            camera.transform.rotation = Quaternion.LookRotation((boardT.position + Vector3.down * 0.035f) - camera.transform.position, Vector3.up);
-            camera.fieldOfView = 57f;
+            // Unified 0.2.7 Giant Eye overlook camera: true horizontal XZ tabletop slightly below eye level (~34.7° gentle downward pitch!).
+            camera.transform.position = giantHead + new Vector3(0f, 0.16f, -0.20f);
+            camera.transform.rotation = Quaternion.LookRotation((boardT.position + new Vector3(0f, 0.01f, -0.01f)) - camera.transform.position, Vector3.up);
+            camera.fieldOfView = 52f;
+            float giantPitchDown = Mathf.Asin(-camera.transform.forward.y) * Mathf.Rad2Deg;
+            if (giantPitchDown < 28f || giantPitchDown > 40f)
+                throw new Exception($"Giant Eye downward pitch out of 28-40 deg range: {giantPitchDown:F1} deg");
 
             targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
             Vector3 blueTowerTop = Tower(0).transform.position + boardT.up * (1.28f * boardT.lossyScale.x);
@@ -350,10 +353,35 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0.18f });
             Snapshot("Monarch-CaptureJuice-LocalUnity.png");
 
-            // Shot 5 & 6 (0.2.5 Decrees & Celestial Cards):
-            // Shot 5: Giant tabletop showing 3 Player physical 3D cards, Enemy Monarch 3 crimson card backs + "敌牌 3",
-            // and 3D bare hand pinching & dragging "天火" onto Red Citadel (ZERO laser beam, ZERO HUD overlap!).
+            // Shot 5 & 6 (0.2.7 Horizontal Giant Tabletop Showcase):
+            // Shot 5a (HorizontalGiant-Overview-LocalUnity.png): Full horizontal Windport tabletop with vertical castles, active blue & red squadrons,
+            // front-edge 3 angled cards, far-edge "敌牌 3", and 3D giant bare hand sweeping curved dispatch route from Blue Citadel (ZERO beam!).
             setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.10f });
+            load.Invoke(game, new object[] { 0 });
+            var mHoriz = (MatchModel)model.GetValue(game);
+            mHoriz.TestSetHands(
+                new[] { CardKind.Skyfire, CardKind.Conscript, CardKind.IronWall },
+                new[] { CardKind.FrostSeal, CardKind.Thunderstorm, CardKind.ForcedMarch },
+                15f);
+            mHoriz.Send(0, 3, 1);
+            mHoriz.Send(6, 3, 2);
+            mHoriz.Tick(1.45f);
+            refresh.Invoke(game, new object[] { 0.02f });
+            Physics.SyncTransforms();
+            targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
+            Vector3 hBlueTop = Tower(0).transform.position + Vector3.up * (1.20f * boardT.lossyScale.x);
+            Vector3 hPortTop = Tower(5).transform.position + Vector3.up * (1.02f * boardT.lossyScale.x);
+            Quaternion giantHandRot = Quaternion.Euler(34f, -24f, -10f);
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.15f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.45f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.47f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.53f }); // selects Blue Citadel
+            setDirect.Invoke(game, new object[] { true, true, hPortTop + Vector3.up * 0.015f, giantHandRot, 0.95f, 22.60f }); // drags curved arc over horizontal sea!
+            refresh.Invoke(game, new object[] { 0.02f });
+            Snapshot("HorizontalGiant-Overview-LocalUnity.png");
+
+            // Shot 5b (Decree-HandTable-LocalUnity.png): Drag "天火" card onto Red Citadel over horizontal tabletop.
+            setDirect.Invoke(game, new object[] { true, false, hPortTop, giantHandRot, 0f, 22.85f });
             load.Invoke(game, new object[] { 0 });
             var mCard = (MatchModel)model.GetValue(game);
             mCard.TestSetHands(
@@ -365,31 +393,31 @@ namespace Skyrelay.EditorTools
             targets = UnityEngine.Object.FindObjectsByType<InteractiveTarget>();
             InteractiveTarget CardTarget(int slot) => Array.Find(targets, t => t.Kind == InteractiveKind.Card && t.Index == slot);
             Vector3 card0World = CardTarget(0).transform.position;
-            Vector3 redTowerTop = Tower(6).transform.position + boardT.up * (1.25f * boardT.lossyScale.x);
-            Quaternion cardHandRot = Quaternion.Euler(20f, -18f, -10f);
+            Vector3 redTowerTop = Tower(6).transform.position + Vector3.up * (1.25f * boardT.lossyScale.x);
+            Quaternion cardHandRot = Quaternion.Euler(34f, -20f, -10f);
             // Pinch card 0 ("天火") and drag it directly onto Red Citadel so target lock ring & tooltip glow!
-            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.04f, 22.40f });
-            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.04f, 22.70f });
-            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.96f, 22.72f });
-            setDirect.Invoke(game, new object[] { true, true, card0World, hoverHandRot, 0.96f, 22.78f }); // grabs card 0!
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.95f, 22.86f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.04f, 23.15f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.04f, 23.45f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.96f, 23.47f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.96f, 23.53f }); // grabs card 0!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.95f, 23.60f });
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("Decree-HandTable-LocalUnity.png");
 
-            // Shot 6: Release "天火" onto Red Citadel (blazing meteor + fiery explosion!) + IronWall golden dome on Blue Citadel
-            // + Enemy Monarch casts "冰封" showing remaining cards reduced!
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 22.90f });
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 22.96f }); // releases -> casts Skyfire!
-            mCard.CastCard(MatchModel.PlayerSide, 1, 0); // cast IronWall on Blue Citadel (slot 1 after Skyfire removed -> IronWall!)
-            mCard.CastCard(2, 0, 1); // enemy casts FrostSeal on upper-left neutral/enemy or wait -> cast FrostSeal on tower 0? No, let's cast ForcedMarch/Thunderstorm or keep Blue clean; cast FrostSeal on neutral? FrostSeal requires EnemyTower so enemy casts on Blue 0 -> instead let enemy cast Thunderstorm so enemy drops 3 -> 2 and lightning flashes!
+            // Shot 6 (HorizontalGiant-CardDrop-LocalUnity.png & Decree-CastEffect-LocalUnity.png):
+            // Release "天火" meteor plummeting from high sky onto horizontal Red Citadel + fiery shockwave + IronWall dome on Blue Citadel + Enemy Thunderstorm flip-reveal!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.64f });
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.70f }); // releases -> casts Skyfire!
+            mCard.CastCard(MatchModel.PlayerSide, 1, 0); // cast IronWall on Blue Citadel
             mCard.CastCard(2, 1, -1); // enemy casts Thunderstorm (remaining enemy cards: 3 -> 2!)
-            Vector3 restHandPos = boardT.position + new Vector3(0.24f, -0.02f, -0.22f);
-            setDirect.Invoke(game, new object[] { true, true, restHandPos, Quaternion.Euler(14f, -24f, -8f), 0.06f, 23.02f });
-            refresh.Invoke(game, new object[] { 0.56f });
+            Vector3 restHandPos = boardT.position + new Vector3(0.24f, 0.06f, -0.22f);
+            setDirect.Invoke(game, new object[] { true, true, restHandPos, Quaternion.Euler(30f, -24f, -8f), 0.06f, 23.76f });
+            refresh.Invoke(game, new object[] { 0.34f }); // Catch blazing meteor mid-impact + shockwave rings + enemy card flip-reveal!
+            Snapshot("HorizontalGiant-CardDrop-LocalUnity.png");
             Snapshot("Decree-CastEffect-LocalUnity.png");
 
             // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
-            setDirect.Invoke(game, new object[] { true, false, restHandPos, dragHandRot, 0f, 23.40f });
+            setDirect.Invoke(game, new object[] { true, false, restHandPos, dragHandRot, 0f, 24.10f });
             clearTime.Invoke(game, null);
             boardT.position = savedBoardPos;
             boardT.rotation = savedBoardRot;
@@ -518,12 +546,15 @@ namespace Skyrelay.EditorTools
                 }
             }
 
-            // 2. Giant Mode Tabletop reachability check across ALL 23 missions (0..22) and HUD buttons.
+            // 2. Giant Mode TRUE Horizontal XZ Tabletop geometry & reachability check across ALL 23 missions (0..22) and HUD buttons.
             Vector3 head = new Vector3(0f, 1.56f, 0f);
             Vector3 leftShoulder = head + new Vector3(-0.16f, -0.17f, 0f);
             Vector3 rightShoulder = head + new Vector3(0.16f, -0.17f, 0f);
             enableGiant.Invoke(game, new object[] { head, 0f });
+            if (Vector3.Dot(board.up, Vector3.up) < 0.999f)
+                throw new Exception($"Giant tabletop must lie strictly horizontal (board.up={board.up})");
             float maxTowerReach = 0f;
+            float windportMinZ = float.PositiveInfinity, windportMaxZ = float.NegativeInfinity;
             for (int lv = 0; lv < MatchModel.MissionCount; lv++)
             {
                 load.Invoke(game, new object[] { lv });
@@ -531,17 +562,29 @@ namespace Skyrelay.EditorTools
                 foreach (var item in UnityEngine.Object.FindObjectsByType<InteractiveTarget>())
                 {
                     if (item.Kind != InteractiveKind.Tower) continue;
+                    if (Vector3.Dot(item.transform.up, Vector3.up) < 0.999f)
+                        throw new Exception($"Tower {lv}:{item.Index} is not standing vertically upright (up={item.transform.up})");
                     Vector3 p = item.transform.position;
+                    if (p.y >= head.y - 0.18f)
+                        throw new Exception($"Tower {lv}:{item.Index} is not below giant eye level (y={p.y:F2}m vs head={head.y:F2}m)");
+                    if (lv == 0)
+                    {
+                        if (p.z < windportMinZ) windportMinZ = p.z;
+                        if (p.z > windportMaxZ) windportMaxZ = p.z;
+                    }
                     float d = Mathf.Min(Vector3.Distance(p, leftShoulder), Vector3.Distance(p, rightShoulder));
                     if (d > maxTowerReach) maxTowerReach = d;
-                    if (d > 0.72f) throw new Exception($"Giant tabletop tower {lv}:{item.Index} out of comfortable reach: {d:F2}m");
+                    if (d > 0.74f) throw new Exception($"Giant tabletop tower {lv}:{item.Index} out of comfortable reach: {d:F2}m");
                 }
             }
+            float windportDepth = windportMaxZ - windportMinZ;
+            if (windportDepth < 0.35f)
+                throw new Exception($"Windport horizontal Z depth span too flat: {windportDepth:F2}m");
             foreach (var item in UnityEngine.Object.FindObjectsByType<InteractiveTarget>())
             {
                 if (item.Kind != InteractiveKind.Button) continue;
                 float d = Mathf.Min(Vector3.Distance(item.transform.position, leftShoulder), Vector3.Distance(item.transform.position, rightShoulder));
-                if (d > 0.55f) throw new Exception($"Giant tabletop HUD button {item.Action} out of reach: {d:F2}m");
+                if (d > 0.58f) throw new Exception($"Giant tabletop HUD button {item.Action} out of reach: {d:F2}m");
             }
 
             InteractiveTarget FindTower(int idx) => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),

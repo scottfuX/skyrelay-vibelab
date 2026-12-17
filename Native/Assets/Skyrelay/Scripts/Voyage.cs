@@ -118,9 +118,9 @@ namespace Skyrelay
             sky.position=camera.transform.position;
             enamel.SetFloat("_Breeze", time);
             whaleSkin.SetFloat("_Breeze", time);
-            sky.rotation=Quaternion.Euler(UnityEngine.XR.XRSettings.isDeviceActive?0:13,0,0);
+            sky.rotation=Quaternion.Euler(UnityEngine.XR.XRSettings.isDeviceActive?0:16,0,0);
             float a=time*.063f-.21f;
-            whale.localPosition=new Vector3(Mathf.Sin(a)*7,-1.34f+.13f*Mathf.Sin(2*a),Mathf.Cos(a)*7);
+            whale.localPosition=new Vector3(Mathf.Sin(a)*7,-1.65f+.13f*Mathf.Sin(2*a),Mathf.Cos(a)*7);
             whale.localRotation=Quaternion.Euler(0,a*Mathf.Rad2Deg,6*Mathf.Cos(4*a));
         }
         public Transform Part(string name,Transform parent,Vector3 at,float size,float yaw=0)

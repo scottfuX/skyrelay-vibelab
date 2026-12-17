@@ -143,9 +143,9 @@ namespace Skyrelay
 
         const float InitialBoardScale = 0.095f;
         const float GiantBoardScale = 0.054f;
-        const float GiantForwardMeters = 0.48f;
-        const float GiantDropMeters = 0.27f;
-        const float GiantTiltDegrees = 15f;
+        const float GiantForwardMeters = 0.50f;
+        const float GiantDropMeters = 0.32f;
+        const float GiantTiltDegrees = 0f;
         const float MinBoardScale = 0.036f;
         const float MaxBoardScale = 0.125f;
         const float RayDistance = 4f;
@@ -291,7 +291,7 @@ namespace Skyrelay
             giantTabletop = true;
             Quaternion yaw = Quaternion.Euler(0f, headYawDegrees, 0f);
             boardRoot.position = headPosition + yaw * new Vector3(0f, -GiantDropMeters, GiantForwardMeters);
-            boardRoot.rotation = yaw * Quaternion.Euler(-GiantTiltDegrees, 0f, 0f);
+            boardRoot.rotation = yaw; // True horizontal XZ plane: every island & tower stands strictly upright along Vector3.up!
             boardRoot.localScale = Vector3.one * GiantBoardScale;
             if (hudRoot != null) ApplyHudLayout(true);
         }
@@ -301,27 +301,27 @@ namespace Skyrelay
             hudRoot.localRotation = Quaternion.identity;
             if (giant)
             {
-                titleText.transform.localPosition = new Vector3(-4.55f, 3.65f, 5.25f);
-                scoreText.transform.localPosition = new Vector3(2.25f, 3.65f, 5.25f);
-                goalText.transform.localPosition = new Vector3(0f, 2.85f, 4.85f);
-                detailText.transform.localPosition = new Vector3(0f, -.52f, -4.88f);
-                SetButtonPos("group", new Vector3(-5.05f, -.52f, -4.88f));
-                SetButtonPos("difficulty", new Vector3(5.05f, -.52f, -4.88f));
-                SetButtonPos("rules", new Vector3(-5.05f, -.52f, -4.88f));
-                SetButtonPos("pause", new Vector3(-5.95f, -.98f, -6.08f));
-                SetButtonPos("map", new Vector3(-4.15f, -.98f, -6.08f));
-                SetButtonPos("reset", new Vector3(4.15f, -.98f, -6.08f));
-                SetButtonPos("next", new Vector3(5.95f, -.98f, -6.08f));
-                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.52f, -1.90f);
+                titleText.transform.localPosition = new Vector3(-4.85f, 3.25f, 5.25f);
+                scoreText.transform.localPosition = new Vector3(1.55f, 3.25f, 5.25f);
+                goalText.transform.localPosition = new Vector3(0f, 2.55f, 4.95f);
+                detailText.transform.localPosition = new Vector3(0f, 0.16f, -5.35f);
+                SetButtonPos("group", new Vector3(-4.95f, 0.16f, -5.35f));
+                SetButtonPos("difficulty", new Vector3(4.95f, 0.16f, -5.35f));
+                SetButtonPos("rules", new Vector3(-4.95f, 0.16f, -5.35f));
+                SetButtonPos("pause", new Vector3(-5.75f, 0.06f, -6.55f));
+                SetButtonPos("map", new Vector3(-4.05f, 0.06f, -6.55f));
+                SetButtonPos("reset", new Vector3(4.05f, 0.06f, -6.55f));
+                SetButtonPos("next", new Vector3(5.75f, 0.06f, -6.55f));
+                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.75f, -0.85f);
                 ApplyCardTrayLayout(true);
                 Transform menuTitle = menuRoot.Find("Menu Title");
-                if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.15f, 3.15f);
+                if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.35f, 3.25f);
                 for (int i = 0; i < missionButtons.Count; i++)
                 {
                     int rowLength = Mathf.Min(5, MatchModel.MissionCount - i / 5 * 5);
                     float x = (i % 5 - (rowLength - 1) * .5f) * 2.28f;
                     float z = 2.15f - i / 5 * 1.18f;
-                    missionButtons[i].Root.transform.localPosition = new Vector3(x, 1.38f - i / 5 * .32f, z);
+                    missionButtons[i].Root.transform.localPosition = new Vector3(x, 1.48f - i / 5 * .28f, z);
                 }
             }
             else
