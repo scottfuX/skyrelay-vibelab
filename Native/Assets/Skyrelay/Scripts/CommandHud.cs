@@ -331,9 +331,9 @@ namespace Skyrelay
                 {
                     int index = hovered.Index;
                     var mode = menuTactical ? BattleGoal.For(index) : Objective.Conquer;
-                    Show(BattleGoal.Name(mode), $"{MatchModel.MissionName(index)}  ·  {DifficultyName(menuDifficulty)}  ·  {(OpticalActive ? "轻戳或捏合开战" : "点选开战")}");
+                    Show(BattleGoal.Name(mode), $"{MatchModel.MissionName(index)}  ·  {DifficultyName(menuDifficulty)}  ·  {(OpticalActive ? "捏合开战" : "点选开战")}");
                 }
-                else Show("航图", OpticalActive ? "食指轻戳或捏合  ·  左切规则，右选难度，选关开战" : "左切规则  ·  右选难度  ·  再点关卡");
+                else Show("航图", OpticalActive ? "捏合选关  ·  左切规则，右选难度，选关开战" : "左切规则  ·  右选难度  ·  再点关卡");
             }
             else if (Finished) Show(match.State == MatchState.Won ? "胜利" : "失守", $"用时 {match.Time:F1} 秒  ·  派兵 {match.Orders} 次");
             else if (paused) Show("暂停", "金格可派兵  ·  每 5 秒恢复一格");

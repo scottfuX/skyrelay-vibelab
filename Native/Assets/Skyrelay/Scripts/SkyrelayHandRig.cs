@@ -54,6 +54,7 @@ namespace Skyrelay
         readonly bool[] jointValid = new bool[JointCount];
 
         public bool Visible => root != null && root.activeSelf;
+        public bool ActiveInHierarchy => root != null && root.activeInHierarchy;
         public Vector3 IndexTipWorld => worldJoints[IndexTipIdx];
         public Vector3 ThumbTipWorld => worldJoints[ThumbTipIdx];
         public Vector3 PinchCenterWorld => (worldJoints[IndexTipIdx] + worldJoints[ThumbTipIdx]) * 0.5f;
@@ -134,7 +135,11 @@ namespace Skyrelay
         public void SetVisible(bool visible)
         {
             if (root != null && root.activeSelf != visible) root.SetActive(visible);
+            if (!visible) Array.Clear(jointValid, 0, jointValid.Length);
         }
+
+        static bool IsFinite(Vector3 v) =>
+            float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
 
         public bool UpdateFromXRHand(XRHand hand, Transform xrOrigin, float smoothFactor, bool hovering, bool pinching, float pinchStrength, Color baseAccent, Color activeMint, Color hoverGold)
         {
@@ -147,7 +152,8 @@ namespace Skyrelay
             for (int i = 0; i < JointCount; i++)
             {
                 XRHandJoint joint = hand.GetJoint(XRHandJointIDUtility.FromIndex(i));
-                if (joint.TryGetPose(out Pose pose))
+                bool hasPoseFlag = (joint.trackingState & XRHandJointTrackingState.Pose) != 0;
+                if (hasPoseFlag && joint.TryGetPose(out Pose pose) && IsFinite(pose.position))
                 {
                     Vector3 wp = xrOrigin ? xrOrigin.TransformPoint(pose.position) : pose.position;
                     worldJoints[i] = jointValid[i] ? Vector3.Lerp(worldJoints[i], wp, smoothFactor) : wp;
@@ -159,10 +165,19 @@ namespace Skyrelay
                     jointValid[i] = false;
                 }
             }
-            if (validCount < 8 || !jointValid[IndexTipIdx] || !jointValid[ThumbTipIdx])
+            if (validCount < 8 || !jointValid[IndexTipIdx] || !jointValid[ThumbTipIdx] || (!jointValid[WristIdx] && !jointValid[PalmIdx]))
             {
                 SetVisible(false);
                 return false;
+            }
+            if (jointValid[WristIdx])
+            {
+                float span = Vector3.Distance(worldJoints[WristIdx], worldJoints[IndexTipIdx]);
+                if (span < 0.045f || span > 0.35f)
+                {
+                    SetVisible(false);
+                    return false;
+                }
             }
             ApplyPoseToVisuals(hovering, pinching, pinchStrength, baseAccent, activeMint, hoverGold);
             return true;

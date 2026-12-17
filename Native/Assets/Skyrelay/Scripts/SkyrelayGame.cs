@@ -113,6 +113,7 @@ namespace Skyrelay
             public float OpticalLostAt = -1f;
             public float SwitchGuardUntil;
             public float ButtonCooldownUntil;
+            public float PinchCooldownUntil;
             public bool Trigger;
             public bool PreviousTrigger;
             public bool Primary, AddPressed;
@@ -129,7 +130,6 @@ namespace Skyrelay
             public GameObject PinchOrb;
             public Material PinchMaterial;
             public InteractiveTarget Hover;
-            public InteractiveTarget PokeTarget;
             public Vector3 HitPoint;
             public int PressSource = -1;
             public bool PressConsumed;
@@ -142,23 +142,35 @@ namespace Skyrelay
         }
 
         const float InitialBoardScale = 0.095f;
-        const float GiantBoardScale = 0.054f;
-        const float GiantForwardMeters = 0.50f;
-        const float GiantDropMeters = 0.32f;
+        const float GiantBoardScale = 0.051f;
+        const float GiantForwardMeters = 0.505f;
+        const float GiantDropMeters = 0.38f;
         const float GiantTiltDegrees = 0f;
         const float MinBoardScale = 0.036f;
         const float MaxBoardScale = 0.125f;
         const float RayDistance = 4f;
-        const float PinchPressThreshold = 0.78f;
-        const float PinchReleaseThreshold = 0.35f;
-        const float PinchDebounceSeconds = 0.045f;
-        const float OpticalLostTimeout = 0.20f;
+        const float PinchPressThreshold = 0.84f;
+        const float PinchReleaseThreshold = 0.42f;
+        const float PinchDebounceSeconds = 0.065f;
+        const float PinchReleaseDebounceSeconds = 0.038f;
+        const float PinchReleaseCooldownSeconds = 0.14f;
+        const float OpticalLostTimeout = 0.08f;
         const float ModeSwitchGuardSeconds = 0.25f;
-        const float ButtonCooldownSeconds = 0.26f;
+        const float ButtonCooldownSeconds = 0.38f;
+        const int XrPoseRequiredStableFrames = 5;
 
         bool OpticalActive => (leftHand != null && leftHand.Optical) || (rightHand != null && rightHand.Optical);
         bool giantTabletop;
         bool xrBoardCentered;
+        bool userMovedBoard;
+        int xrPoseStableFrames;
+        float xrPoseWaitElapsed;
+        float xrSessionElapsed;
+        Vector3 xrLastHeadPos;
+        float xrLastCamOffsetY;
+        Vector3 xrCenteredHeadPos;
+        bool xrOriginEventsBound;
+        readonly List<XRInputSubsystem> xrInputSubsystems = new List<XRInputSubsystem>();
         int lastActionFrame = -1;
         float inputTimeOverride = -1f;
         float InputNow => inputTimeOverride >= 0f ? inputTimeOverride : Time.unscaledTime;
@@ -229,8 +241,57 @@ namespace Skyrelay
             CreateInterface();
             CreateHands();
             CreateAudio();
+            BindXrOriginEvents();
             LoadMission(0);
             CheckAutoDemoLaunch();
+        }
+
+        void BindXrOriginEvents()
+        {
+            if (xrOriginEventsBound) return;
+            xrInputSubsystems.Clear();
+            SubsystemManager.GetSubsystems(xrInputSubsystems);
+            for (int i = 0; i < xrInputSubsystems.Count; i++)
+                if (xrInputSubsystems[i] != null)
+                    xrInputSubsystems[i].trackingOriginUpdated += OnTrackingOriginUpdated;
+            if (xrInputSubsystems.Count > 0) xrOriginEventsBound = true;
+        }
+
+        void UnbindXrOriginEvents()
+        {
+            for (int i = 0; i < xrInputSubsystems.Count; i++)
+                if (xrInputSubsystems[i] != null)
+                    xrInputSubsystems[i].trackingOriginUpdated -= OnTrackingOriginUpdated;
+            xrInputSubsystems.Clear();
+            xrOriginEventsBound = false;
+        }
+
+        void OnTrackingOriginUpdated(XRInputSubsystem subsystem)
+        {
+            if (!XRSettings.isDeviceActive || autoDemoEnabled || userMovedBoard) return;
+            xrBoardCentered = false;
+            xrPoseStableFrames = 0;
+            xrPoseWaitElapsed = 0f;
+        }
+
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus && XRSettings.isDeviceActive && !autoDemoEnabled && !userMovedBoard && (match == null || match.Orders == 0))
+            {
+                xrBoardCentered = false;
+                xrPoseStableFrames = 0;
+                xrPoseWaitElapsed = 0f;
+            }
+        }
+
+        void OnApplicationPause(bool pauseStatus)
+        {
+            if (!pauseStatus && XRSettings.isDeviceActive && !autoDemoEnabled && !userMovedBoard && (match == null || match.Orders == 0))
+            {
+                xrBoardCentered = false;
+                xrPoseStableFrames = 0;
+                xrPoseWaitElapsed = 0f;
+            }
         }
 
         void CreateMaterials()
@@ -301,27 +362,27 @@ namespace Skyrelay
             hudRoot.localRotation = Quaternion.identity;
             if (giant)
             {
-                titleText.transform.localPosition = new Vector3(-5.10f, 4.05f, 5.50f);
-                scoreText.transform.localPosition = new Vector3(1.55f, 4.05f, 5.50f);
-                goalText.transform.localPosition = new Vector3(0f, 3.25f, 5.20f);
+                titleText.transform.localPosition = new Vector3(-5.10f, 3.60f, 5.45f);
+                scoreText.transform.localPosition = new Vector3(1.55f, 3.60f, 5.45f);
+                goalText.transform.localPosition = new Vector3(0f, 2.88f, 5.15f);
                 detailText.transform.localPosition = new Vector3(0f, -0.42f, -5.65f);
                 SetButtonPos("group", new Vector3(-5.15f, -0.42f, -5.65f));
                 SetButtonPos("difficulty", new Vector3(5.15f, -0.42f, -5.65f));
                 SetButtonPos("rules", new Vector3(-5.15f, -0.42f, -5.65f));
-                SetButtonPos("pause", new Vector3(-5.85f, -0.78f, -6.85f));
-                SetButtonPos("map", new Vector3(-4.15f, -0.78f, -6.85f));
-                SetButtonPos("reset", new Vector3(4.15f, -0.78f, -6.85f));
-                SetButtonPos("next", new Vector3(5.85f, -0.78f, -6.85f));
-                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.75f, -0.85f);
+                SetButtonPos("pause", new Vector3(-5.85f, -0.76f, -6.75f));
+                SetButtonPos("map", new Vector3(-4.15f, -0.76f, -6.75f));
+                SetButtonPos("reset", new Vector3(4.15f, -0.76f, -6.75f));
+                SetButtonPos("next", new Vector3(5.85f, -0.76f, -6.75f));
+                if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.55f, -0.85f);
                 ApplyCardTrayLayout(true);
                 Transform menuTitle = menuRoot.Find("Menu Title");
-                if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.35f, 3.25f);
+                if (menuTitle) menuTitle.localPosition = new Vector3(0f, 2.15f, 3.25f);
                 for (int i = 0; i < missionButtons.Count; i++)
                 {
                     int rowLength = Mathf.Min(5, MatchModel.MissionCount - i / 5 * 5);
                     float x = (i % 5 - (rowLength - 1) * .5f) * 2.28f;
                     float z = 2.15f - i / 5 * 1.18f;
-                    missionButtons[i].Root.transform.localPosition = new Vector3(x, 1.48f - i / 5 * .28f, z);
+                    missionButtons[i].Root.transform.localPosition = new Vector3(x, 1.38f - i / 5 * .26f, z);
                 }
             }
             else
@@ -435,7 +496,7 @@ namespace Skyrelay
             medallionTitle = deck.Text("Medallion Title", medallionRoot.transform, new Vector3(0f, 0.19f, -0.18f),
                 "继续征战 · 下一城", Ivory, .46f, 3.85f, layer: 9);
             medallionSub = deck.Text("Medallion Sub", medallionRoot.transform, new Vector3(0f, -0.30f, -0.18f),
-                "轻戳或捏合立即开战", Honey, .245f, 3.55f, layer: 9);
+                "捏合立即开战", Honey, .245f, 3.55f, layer: 9);
             medallionRoot.SetActive(false);
         }
 
@@ -610,10 +671,12 @@ namespace Skyrelay
 
         void Update()
         {
-            if (XRSettings.isDeviceActive && !xrBoardCentered && eye != null && eye.transform.position.sqrMagnitude > 0.0004f)
+            if (XRSettings.isDeviceActive && !autoDemoEnabled && eye != null)
             {
-                xrBoardCentered = true;
-                PlaceGiantTabletop(eye.transform.position, eye.transform.eulerAngles.y);
+                if (!xrOriginEventsBound) BindXrOriginEvents();
+                bool headTracked = ReadLiveHeadTracked();
+                float camOffsetY = eye.transform.parent != null ? eye.transform.parent.localPosition.y : 0f;
+                StepXrTabletopAlignment(Time.unscaledDeltaTime, headTracked, eye.transform.position, eye.transform.eulerAngles.y, camOffsetY);
             }
             float dt = (autoDemoEnabled && demoCaptureFrames && !demoCaptureDone)
                 ? (1f / DemoCaptureFps)
@@ -625,6 +688,83 @@ namespace Skyrelay
                 match.Tick(dt);
             }
             RefreshVisuals(dt);
+        }
+
+        bool ReadLiveHeadTracked()
+        {
+            InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            if (head.isValid && head.TryGetFeatureValue(CommonUsages.trackingState, out InputTrackingState state))
+            {
+                if ((state & InputTrackingState.Position) != 0) return true;
+                if ((state & InputTrackingState.Rotation) != 0 && eye != null &&
+                    (eye.transform.localPosition.sqrMagnitude > 0.0001f || Quaternion.Angle(eye.transform.localRotation, Quaternion.identity) > 0.5f))
+                    return true;
+            }
+            if (eye != null && eye.transform.localPosition.sqrMagnitude > 0.0004f)
+                return true;
+            return false;
+        }
+
+        void StepXrTabletopAlignment(float dt, bool headTracked, Vector3 headWorldPos, float headYaw, float camOffsetY)
+        {
+            if (userMovedBoard || boardRoot == null) return;
+            if (!IsFiniteVector(headWorldPos)) return;
+            xrSessionElapsed += Mathf.Max(0f, dt);
+
+            if (!xrBoardCentered)
+            {
+                xrPoseWaitElapsed += Mathf.Max(0f, dt);
+                bool poseReady = headTracked || xrPoseWaitElapsed >= 0.35f;
+                if (!poseReady) return;
+
+                bool jumped = xrPoseStableFrames == 0 ||
+                    Vector3.Distance(headWorldPos, xrLastHeadPos) > 0.035f ||
+                    Mathf.Abs(camOffsetY - xrLastCamOffsetY) > 0.01f;
+                if (jumped)
+                {
+                    xrPoseStableFrames = 1;
+                    xrLastHeadPos = headWorldPos;
+                    xrLastCamOffsetY = camOffsetY;
+                    PlaceGiantTabletop(headWorldPos, headYaw);
+                    return;
+                }
+
+                xrPoseStableFrames++;
+                xrLastHeadPos = headWorldPos;
+                xrLastCamOffsetY = camOffsetY;
+                if (xrPoseStableFrames >= XrPoseRequiredStableFrames && xrPoseWaitElapsed >= 0.12f)
+                {
+                    PlaceGiantTabletop(headWorldPos, headYaw);
+                    xrCenteredHeadPos = headWorldPos;
+                    xrBoardCentered = true;
+                }
+                return;
+            }
+
+            // Early post-launch guard: if PICO Floor/seated origin settles within the first 2.5s before first order, re-align cleanly once.
+            if (xrSessionElapsed <= 2.5f && headTracked && (match == null || match.Orders == 0))
+            {
+                if (Mathf.Abs(headWorldPos.y - xrCenteredHeadPos.y) > 0.16f || Mathf.Abs(camOffsetY - xrLastCamOffsetY) > 0.05f)
+                {
+                    xrBoardCentered = false;
+                    xrPoseStableFrames = 1;
+                    xrPoseWaitElapsed = 0f;
+                    xrLastHeadPos = headWorldPos;
+                    xrLastCamOffsetY = camOffsetY;
+                    PlaceGiantTabletop(headWorldPos, headYaw);
+                }
+            }
+        }
+
+        static bool IsFiniteVector(Vector3 v) =>
+            float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
+
+        bool IsValidTrackedHandPose(Vector3 localPos, Vector3 worldPos)
+        {
+            if (!IsFiniteVector(localPos) || !IsFiniteVector(worldPos)) return false;
+            if (localPos.sqrMagnitude <= 0.0004f) return false;
+            if (eye != null && Vector3.Distance(worldPos, eye.transform.position) > 1.65f) return false;
+            return true;
         }
 
         void UpdateHands()
@@ -650,6 +790,7 @@ namespace Skyrelay
             var usage = hand.Node == XRNode.LeftHand ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand;
             foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
             {
+                if (!device.added || !device.enabled) continue;
                 if (!(device is UnityEngine.XR.OpenXR.Features.Interactions.HandInteractionProfile.HandInteraction fingers)) continue;
                 bool sameSide = false;
                 for (int i = 0; i < device.usages.Count; i++) sameSide |= device.usages[i] == usage;
@@ -661,7 +802,8 @@ namespace Skyrelay
                 if (fingers.pinchPose != null)
                 {
                     var pp = fingers.pinchPose.ReadValue();
-                    if (pp.isTracked && (pp.trackingState & required) == required)
+                    if (pp.isTracked && (pp.trackingState & required) == required &&
+                        IsFiniteVector(pp.position) && pp.position.sqrMagnitude > 0.0004f)
                     {
                         hasProfilePose = true;
                         profilePos = pp.position;
@@ -671,7 +813,8 @@ namespace Skyrelay
                 if (!hasProfilePose && fingers.devicePose != null)
                 {
                     var dp = fingers.devicePose.ReadValue();
-                    if (dp.isTracked && (dp.trackingState & required) == required)
+                    if (dp.isTracked && (dp.trackingState & required) == required &&
+                        IsFiniteVector(dp.position) && dp.position.sqrMagnitude > 0.0004f)
                     {
                         hasProfilePose = true;
                         profilePos = dp.position;
@@ -693,35 +836,62 @@ namespace Skyrelay
                 SubsystemManager.GetSubsystems(handSystems);
                 hands = handSystems.Find(system => system.running);
             }
-            if (hands != null)
+            bool handSubsystemRunning = hands != null && hands.running;
+            if (handSubsystemRunning)
             {
                 var tracked = hand.Node == XRNode.LeftHand ? hands.leftHand : hands.rightHand;
-                if (tracked.isTracked &&
-                    tracked.GetJoint(XRHandJointID.IndexTip).TryGetPose(out Pose index) &&
-                    tracked.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out Pose thumb))
+                var idxJoint = tracked.GetJoint(XRHandJointID.IndexTip);
+                var thmJoint = tracked.GetJoint(XRHandJointID.ThumbTip);
+                var palmJoint = tracked.GetJoint(XRHandJointID.Palm);
+                var wristJoint = tracked.GetJoint(XRHandJointID.Wrist);
+                Pose index = default, thumb = default, palmPose = default;
+                bool idxOk = (idxJoint.trackingState & XRHandJointTrackingState.Pose) != 0 && idxJoint.TryGetPose(out index) && IsFiniteVector(index.position);
+                bool thmOk = (thmJoint.trackingState & XRHandJointTrackingState.Pose) != 0 && thmJoint.TryGetPose(out thumb) && IsFiniteVector(thumb.position);
+                bool anchorOk = ((palmJoint.trackingState & XRHandJointTrackingState.Pose) != 0 && palmJoint.TryGetPose(out palmPose) && IsFiniteVector(palmPose.position)) ||
+                    ((wristJoint.trackingState & XRHandJointTrackingState.Pose) != 0 && wristJoint.TryGetPose(out palmPose) && IsFiniteVector(palmPose.position));
+
+                if (tracked.isTracked && idxOk && thmOk && anchorOk)
                 {
                     var origin = eye.transform.parent;
-                    float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-30f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
-                    float jointPinch = Mathf.InverseLerp(.048f, .016f, Vector3.Distance(index.position, thumb.position));
-                    float strength = Mathf.Max(jointPinch, profilePinch);
                     Vector3 pinchMid = (index.position + thumb.position) * 0.5f;
-                    Pose palmPose;
-                    Quaternion rot = tracked.GetJoint(XRHandJointID.Palm).TryGetPose(out palmPose) ? palmPose.rotation : index.rotation;
-                    ApplyPinch(hand, pinchMid, rot, strength, pinchMid, true);
-                    hand.Rig.UpdateFromXRHand(tracked, origin, smooth, hand.Hover != null, hand.Trigger, hand.PinchStrength, hand.BaseColor, Mint, Honey);
-                    hand.IndexTipWorld = hand.Rig.IndexTipWorld;
-                    hand.PinchWorldPosition = hand.Rig.PinchCenterWorld;
-                    return true;
+                    Vector3 worldPinchMid = origin ? origin.TransformPoint(pinchMid) : pinchMid;
+                    float tipDist = Vector3.Distance(index.position, thumb.position);
+                    float anchorSpan = Vector3.Distance(palmPose.position, index.position);
+                    if (IsValidTrackedHandPose(pinchMid, worldPinchMid) && anchorSpan >= 0.03f && anchorSpan <= 0.35f)
+                    {
+                        float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-30f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
+                        float jointPinch = Mathf.InverseLerp(.044f, .014f, tipDist);
+                        // Gate OpenXR HandInteraction profile pinch by actual fingertip proximity to prevent false triggers.
+                        float strength = tipDist < 0.026f ? Mathf.Max(jointPinch, profilePinch) : jointPinch;
+                        Quaternion rot = palmPose.rotation;
+                        ApplyPinch(hand, pinchMid, rot, strength, pinchMid, true);
+                        if (hand.Rig.UpdateFromXRHand(tracked, origin, smooth, hand.Hover != null, hand.Trigger, hand.PinchStrength, hand.BaseColor, Mint, Honey))
+                        {
+                            hand.IndexTipWorld = hand.Rig.IndexTipWorld;
+                            hand.PinchWorldPosition = hand.Rig.PinchCenterWorld;
+                            return true;
+                        }
+                    }
                 }
+
+                // When XRHandSubsystem is running, it is the authoritative live-tracking truth.
+                // Never fall back to stale HandInteractionProfile poses when a hand leaves camera FOV!
+                HandleOpticalLoss(hand);
+                return false;
             }
 
-            // Priority 2: HandInteractionProfile fallback (synthesizes articulated 26-joint hand around pinchPose, zero long ray).
+            // Priority 2: HandInteractionProfile fallback (only on runtimes without XRHandSubsystem).
             if (hasProfilePose)
             {
-                ApplyPinch(hand, profilePos, profileRot, profilePinch, profilePos, true);
-                hand.Rig.UpdateFromSyntheticPose(hand.Node == XRNode.RightHand, hand.PinchWorldPosition, hand.Rotation, hand.PinchStrength, hand.Hover != null, hand.Trigger, hand.BaseColor, Mint, Honey);
-                hand.IndexTipWorld = hand.Rig.IndexTipWorld;
-                return true;
+                var origin = eye.transform.parent;
+                Vector3 worldProfilePos = origin ? origin.TransformPoint(profilePos) : profilePos;
+                if (IsValidTrackedHandPose(profilePos, worldProfilePos))
+                {
+                    ApplyPinch(hand, profilePos, profileRot, profilePinch, profilePos, true);
+                    hand.Rig.UpdateFromSyntheticPose(hand.Node == XRNode.RightHand, hand.PinchWorldPosition, hand.Rotation, hand.PinchStrength, hand.Hover != null, hand.Trigger, hand.BaseColor, Mint, Honey);
+                    hand.IndexTipWorld = hand.Rig.IndexTipWorld;
+                    return true;
+                }
             }
 
             HandleOpticalLoss(hand);
@@ -730,14 +900,18 @@ namespace Skyrelay
 
         void HandleOpticalLoss(HandState hand)
         {
+            // Immediately hide 3D hand rig, pinch orb, drag arcs & hover whenever hand leaves tracking!
+            hand.Rig?.SetVisible(false);
+            if (hand.PinchOrb) hand.PinchOrb.SetActive(false);
+            HideDragArcs(hand);
+            hand.Hover = null;
             if (!hand.Optical) return;
+
             float now = InputNow;
             if (hand.OpticalLostAt < 0f) hand.OpticalLostAt = now;
             // Suppress accidental TriggerUp while optical tracking drops out.
             hand.PreviousTrigger = hand.Trigger;
             hand.PinchStrength = 0f;
-            hand.Rig?.SetVisible(false);
-            HideDragArcs(hand);
             if (now - hand.OpticalLostAt < OpticalLostTimeout) return;
             bool hadPending = hand.PressSource >= 0 || hand.CardDragging || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
             hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.EmptyPinch = hand.DragMoved = hand.RalliedMulti = false;
@@ -745,7 +919,6 @@ namespace Skyrelay
             hand.OpticalLostAt = -1f;
             hand.PressSource = -1;
             hand.PressConsumed = true;
-            hand.PokeTarget = null;
             if (hadPending)
             {
                 if (activeHand == hand || hand.PressSource >= 0) ClearSelection();
@@ -768,7 +941,7 @@ namespace Skyrelay
                 hand.OpticalPoseSeeded = false;
                 hand.PressSource = -1;
                 hand.PressConsumed = true;
-                hand.PokeTarget = null;
+                hand.PinchCooldownUntil = 0f;
                 CancelHeldCard(hand, false);
                 hand.Stable = now;
                 hand.SwitchGuardUntil = now + ModeSwitchGuardSeconds;
@@ -807,10 +980,16 @@ namespace Skyrelay
                 hand.Stable = now;
                 return true;
             }
-            bool pressed = hand.Armed && hand.PinchStrength >= (hand.Trigger ? PinchReleaseThreshold : PinchPressThreshold);
+            bool canPress = hand.Armed && now >= hand.PinchCooldownUntil;
+            bool pressed = hand.Trigger
+                ? hand.PinchStrength >= PinchReleaseThreshold
+                : (canPress && hand.PinchStrength >= PinchPressThreshold);
+            float requiredStable = pressed ? PinchDebounceSeconds : PinchReleaseDebounceSeconds;
             if (pressed == hand.Trigger) hand.Stable = now;
-            else if (now - hand.Stable >= PinchDebounceSeconds)
+            else if (now - hand.Stable >= requiredStable)
             {
+                if (hand.Trigger && !pressed)
+                    hand.PinchCooldownUntil = now + PinchReleaseCooldownSeconds;
                 hand.Trigger = pressed;
                 hand.Stable = now;
             }
@@ -835,7 +1014,6 @@ namespace Skyrelay
                         hand.OpticalLostAt = -1f;
                         hand.PressSource = -1;
                         hand.PressConsumed = true;
-                        hand.PokeTarget = null;
                         CancelHeldCard(hand, false);
                         hand.Rig?.SetVisible(false);
                         hand.SwitchGuardUntil = InputNow + ModeSwitchGuardSeconds;
@@ -917,14 +1095,13 @@ namespace Skyrelay
 
             if (hand.Optical)
             {
-                // Giant Mode Bare-Hand: ZERO long pointer beam! Direct 3D proximity on buildings & cards + one-stroke multi-tower rally + direct finger poke on HUD.
+                // Giant Mode Bare-Hand: ZERO long pointer beam, ZERO direct poke! Pinch-only for all buildings, cards, HUD buttons & medallion.
                 hand.Beam.gameObject.SetActive(false);
                 hand.Tip.SetActive(false);
 
                 if (hand.CardDragging)
                 {
                     HideDragArcs(hand);
-                    hand.PokeTarget = null;
                     UpdateHeldCardState(hand, hand.PinchWorldPosition);
                     hand.Hover = hand.CardTargetTower >= 0 && hand.CardTargetTower < towerViews.Count
                         ? towerViews[hand.CardTargetTower].Root.GetComponent<InteractiveTarget>()
@@ -976,21 +1153,18 @@ namespace Skyrelay
 
                 if (hand.PinchOrb)
                 {
-                    bool showOrb = !grabbing && (hand.Trigger || target != null || hand.PinchStrength > 0.25f);
+                    // Show subtle pinch confirmation orb only while actively pinching (keeps open fingers 100% clean, zero yellow dots).
+                    bool showOrb = !grabbing && hand.Trigger;
                     hand.PinchOrb.SetActive(showOrb);
                     if (showOrb)
                     {
                         hand.PinchOrb.transform.position = hand.PinchWorldPosition;
-                        float orbSize = Mathf.Lerp(.0155f, .0095f, hand.PinchStrength);
+                        float orbSize = Mathf.Lerp(.0135f, .0090f, hand.PinchStrength);
                         hand.PinchOrb.transform.localScale = Vector3.one * orbSize;
                         if (hand.PinchMaterial)
-                            hand.PinchMaterial.color = hand.Trigger ? (hand.RalliedMulti ? Honey : Mint) : target != null ? Honey : hand.BaseColor;
+                            hand.PinchMaterial.color = hand.RalliedMulti ? Honey : Mint;
                     }
                 }
-
-                // Direct index-finger poke on HUD buttons, mission cards & 3D continue medallion when hand is open.
-                if (!hand.Trigger && !grabbing) UpdateDirectPoke(hand);
-                else hand.PokeTarget = null;
 
                 // Curved animated marching arcs directly from all rallied source towers to pinching hand while dragging through air.
                 UpdateHandDragArc(hand, dragging);
@@ -1186,43 +1360,35 @@ namespace Skyrelay
             return best;
         }
 
-        void UpdateDirectPoke(HandState hand)
-        {
-            if (InputNow < hand.SwitchGuardUntil) return;
-            InteractiveTarget poked = FindNearButton(hand.IndexTipWorld, 0.08f, 0.14f, 0.48f, out _, out _);
-            if (poked == null)
-            {
-                // Require clean exit hysteresis before allowing re-poke of the same button.
-                if (hand.PokeTarget != null && FindNearButton(hand.IndexTipWorld, 0.35f, 0.40f, 0.78f, out _, out _) != hand.PokeTarget)
-                    hand.PokeTarget = null;
-                return;
-            }
-            hand.Hover = poked;
-            if (hand.PokeTarget == poked) return;
-            if (InputNow < hand.ButtonCooldownUntil) return;
-            if (inputTimeOverride < 0f && lastActionFrame == Time.frameCount) return;
-            hand.PokeTarget = poked;
-            hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
-            lastActionFrame = Time.frameCount;
-            activeHand = hand;
-            if (poked.Kind == InteractiveKind.Button)
-            {
-                ClickButton(poked.Action);
-                battleAudio?.PlayButton();
-            }
-            else if (poked.Kind == InteractiveKind.Mission && menuOpen)
-            {
-                difficulty = menuDifficulty;
-                tactical = menuTactical;
-                LoadMission(poked.Index);
-                battleAudio?.PlayButton();
-            }
-        }
-
         // Deterministic entry points used by automated Editor verification and Giant-Mode hand previews.
         internal void TestEnableGiantTabletop(Vector3 headPosition, float headYawDegrees = 0f)
         {
             PlaceGiantTabletop(headPosition, headYawDegrees);
+        }
+
+        internal void TestResetXrAlignmentState()
+        {
+            xrBoardCentered = false;
+            userMovedBoard = false;
+            xrPoseStableFrames = 0;
+            xrPoseWaitElapsed = 0f;
+            xrSessionElapsed = 0f;
+            xrLastHeadPos = Vector3.zero;
+            xrLastCamOffsetY = 0f;
+            xrCenteredHeadPos = Vector3.zero;
+        }
+
+        internal void TestStepXrAlignment(float dt, bool headTracked, Vector3 headWorldPos, float headYaw, float camOffsetY = 0f)
+        {
+            StepXrTabletopAlignment(dt, headTracked, headWorldPos, headYaw, camOffsetY);
+        }
+
+        internal void TestSimulateTrackingOriginUpdated()
+        {
+            if (userMovedBoard) return;
+            xrBoardCentered = false;
+            xrPoseStableFrames = 0;
+            xrPoseWaitElapsed = 0f;
         }
 
         internal void TestSetOpticalHandDirect(bool right, bool tracked, Vector3 pinchCenterWorld, Quaternion handRotWorld, float pinchStrength, float timeSeconds)
@@ -1269,7 +1435,6 @@ namespace Skyrelay
                 hand.OpticalLostAt = -1f;
                 hand.PressSource = -1;
                 hand.PressConsumed = true;
-                hand.PokeTarget = null;
                 CancelHeldCard(hand, false);
                 hand.Rig?.SetVisible(false);
                 hand.SwitchGuardUntil = timeSeconds + ModeSwitchGuardSeconds;
@@ -1677,6 +1842,8 @@ namespace Skyrelay
             if (both && !grabbing)
             {
                 grabbing = true;
+                userMovedBoard = true;
+                xrBoardCentered = true;
                 grabStartMiddle = (leftAnchor + rightAnchor) * 0.5f;
                 grabStartVector = rightAnchor - leftAnchor;
                 boardStartPosition = boardRoot.position;
@@ -2038,8 +2205,8 @@ namespace Skyrelay
                 ? (mission == MatchModel.MissionCount - 1 ? "凯旋归港 · 风汐港" : "继续征战 · 下一城")
                 : "重整旗鼓 · 再战一局";
             string sub = won
-                ? $"用时 {match.Time:F1} 秒  ·  {(OpticalActive ? "轻戳或捏合立即开战" : "点击继续征战")}"
-                : $"调整阵线  ·  {(OpticalActive ? "轻戳或捏合再战一局" : "点击再战一局")}";
+                ? $"用时 {match.Time:F1} 秒  ·  {(OpticalActive ? "捏合立即开战" : "点击继续征战")}"
+                : $"调整阵线  ·  {(OpticalActive ? "捏合再战一局" : "点击再战一局")}";
             if (medallionTitle.text != main) medallionTitle.text = main;
             if (medallionSub.text != sub) medallionSub.text = sub;
             if (medallionCoreRenderer != null)
@@ -2059,6 +2226,7 @@ namespace Skyrelay
 
         void OnDestroy()
         {
+            UnbindXrOriginEvents();
             DisposeDemoCapture();
             deck?.Dispose();
             battleAudio?.Dispose();

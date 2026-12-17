@@ -230,8 +230,8 @@ namespace Skyrelay
             if (playerCardsRoot == null) return;
             if (giant)
             {
-                playerCardsRoot.localPosition = new Vector3(0f, -0.78f, -6.85f);
-                enemyCardsRoot.localPosition = new Vector3(6.10f, 3.90f, 5.40f);
+                playerCardsRoot.localPosition = new Vector3(0f, -0.76f, -6.75f);
+                enemyCardsRoot.localPosition = new Vector3(6.10f, 3.50f, 5.35f);
             }
             else
             {
@@ -423,7 +423,7 @@ namespace Skyrelay
                     enemyRevealView.Root.SetActive(true);
                     BindCardFace(enemyRevealView, enemyRevealKind);
                     Vector3 startLocal = enemyCardsRoot.localPosition;
-                    Vector3 midLocal = new Vector3(0f, 3.15f, 2.55f);
+                    Vector3 midLocal = new Vector3(0f, 2.75f, 2.55f);
                     Vector3 pos = t < 0.72f
                         ? Vector3.Lerp(startLocal, midLocal, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.30f)))
                         : Vector3.Lerp(midLocal, enemyRevealEndLocal, Mathf.SmoothStep(0f, 1f, (t - 0.72f) / 0.28f));

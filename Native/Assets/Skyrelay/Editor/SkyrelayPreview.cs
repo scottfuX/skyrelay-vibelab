@@ -280,9 +280,9 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0f });
             Physics.SyncTransforms();
 
-            // Unified 0.2.7 Giant Eye overlook camera: true horizontal XZ tabletop slightly below eye level (~34.7° gentle downward pitch!).
-            camera.transform.position = giantHead + new Vector3(0f, 0.16f, -0.20f);
-            camera.transform.rotation = Quaternion.LookRotation((boardT.position + new Vector3(0f, 0.01f, -0.01f)) - camera.transform.position, Vector3.up);
+            // Unified 0.2.8 Giant Eye overlook camera: true horizontal XZ tabletop comfortably below eye level (~35° gentle downward pitch!).
+            camera.transform.position = giantHead + new Vector3(0f, 0.12f, -0.22f);
+            camera.transform.rotation = Quaternion.LookRotation((boardT.position + new Vector3(0f, -0.01f, -0.01f)) - camera.transform.position, Vector3.up);
             camera.fieldOfView = 52f;
             float giantPitchDown = Mathf.Asin(-camera.transform.forward.y) * Mathf.Rad2Deg;
             if (giantPitchDown < 28f || giantPitchDown > 40f)
@@ -294,7 +294,7 @@ namespace Skyrelay.EditorTools
             Quaternion hoverHandRot = Quaternion.Euler(26f, -56f, -10f);
             Quaternion dragHandRot = Quaternion.Euler(26f, -34f, -12f);
 
-            // Shot 1: 3D articulated hand hovering directly over Blue Citadel, zero beam, Giant Mode Chinese prompt.
+            // Shot 1: 3D articulated hand hovering directly over Blue Citadel, zero beam, zero yellow dots, Giant Mode Chinese prompt.
             setDirect.Invoke(game, new object[] { true, true, blueTowerTop + Vector3.up * 0.018f, hoverHandRot, 0.08f, 20.00f });
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("GiantHand-Hover-LocalUnity.png");
@@ -302,13 +302,14 @@ namespace Skyrelay.EditorTools
             // Shot 2: 3D articulated hand pinching directly on Blue Citadel and dragging curved marching route to Windport harbor, zero beam!
             setDirect.Invoke(game, new object[] { true, true, blueTowerTop, hoverHandRot, 0.05f, 20.30f });
             setDirect.Invoke(game, new object[] { true, true, blueTowerTop, hoverHandRot, 0.95f, 20.32f });
-            setDirect.Invoke(game, new object[] { true, true, blueTowerTop, hoverHandRot, 0.95f, 20.38f });
-            setDirect.Invoke(game, new object[] { true, true, portTowerTop + Vector3.up * 0.015f, dragHandRot, 0.92f, 20.44f });
+            setDirect.Invoke(game, new object[] { true, true, blueTowerTop, hoverHandRot, 0.95f, 20.40f });
+            setDirect.Invoke(game, new object[] { true, true, portTowerTop + Vector3.up * 0.015f, dragHandRot, 0.92f, 20.48f });
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("GiantHand-DragDispatch-LocalUnity.png");
 
             // Shot 3 (0.2.4 Monarch): One-stroke multi-tower rally on Twin Harbor (Mission 2) — pinch blue tower 0, sweep blue tower 1, drag simultaneous golden arcs to red tower 3 (ZERO laser beam!).
             setDirect.Invoke(game, new object[] { true, false, portTowerTop, dragHandRot, 0f, 20.70f });
+            setDirect.Invoke(game, new object[] { true, false, portTowerTop, dragHandRot, 0f, 20.82f });
             load.Invoke(game, new object[] { 2 });
             var mRally = (MatchModel)model.GetValue(game);
             mRally.Towers[0].Units = 24;
@@ -324,15 +325,15 @@ namespace Skyrelay.EditorTools
             setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.05f, 21.00f });
             setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.05f, 21.30f });
             setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.96f, 21.32f });
-            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.96f, 21.38f }); // selects tower 0
-            setDirect.Invoke(game, new object[] { true, true, m2T1, hoverHandRot, 0.96f, 21.44f }); // one-stroke sweeps tower 1 into rally!
-            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.95f, 21.52f }); // drags BOTH towers to red tower 3
+            setDirect.Invoke(game, new object[] { true, true, m2T0, hoverHandRot, 0.96f, 21.40f }); // selects tower 0
+            setDirect.Invoke(game, new object[] { true, true, m2T1, hoverHandRot, 0.96f, 21.46f }); // one-stroke sweeps tower 1 into rally!
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.95f, 21.54f }); // drags BOTH towers to red tower 3
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("Monarch-MultiRally-LocalUnity.png");
 
             // Shot 4 (0.2.4 Monarch): Capture shockwave burst + surging legion + 3D floating Victory Next-Stage Medallion ("继续征战 · 下一城") in Giant Mode!
-            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.55f });
-            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.62f }); // release dispatches both!
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.58f });
+            setDirect.Invoke(game, new object[] { true, true, m2T3 + Vector3.up * 0.014f, rallyHandRot, 0.04f, 21.64f }); // release dispatches both!
             mRally.Tick(0.6f);
             refresh.Invoke(game, new object[] { 0.05f });
             // Trigger final capture on tower 3 & 2 so victory medallion + fresh capture shockwave appear together in frame.
@@ -349,14 +350,13 @@ namespace Skyrelay.EditorTools
             burstMethod.Invoke(fxField, new object[] { new Vector3(t3State.Position.x, t3State.Height, t3State.Position.y), 1, ImpactKind.Capture });
             GameObject medObj = (GameObject)typeof(SkyrelayGame).GetField("medallionRoot", fields).GetValue(game);
             Vector3 medHover = medObj.transform.position + camera.transform.right * 0.155f - camera.transform.forward * 0.055f - camera.transform.up * 0.060f;
-            setDirect.Invoke(game, new object[] { true, true, medHover, Quaternion.Euler(14f, -24f, -8f), 0.06f, 21.80f });
+            setDirect.Invoke(game, new object[] { true, true, medHover, Quaternion.Euler(14f, -24f, -8f), 0.06f, 21.82f });
             refresh.Invoke(game, new object[] { 0.18f });
             Snapshot("Monarch-CaptureJuice-LocalUnity.png");
 
-            // Shot 5 & 6 (0.2.7 Horizontal Giant Tabletop Showcase):
-            // Shot 5a (HorizontalGiant-Overview-LocalUnity.png): Full horizontal Windport tabletop with vertical castles, active blue & red squadrons,
-            // front-edge 3 angled cards, far-edge "敌牌 3", and 3D giant bare hand sweeping curved dispatch route from Blue Citadel (ZERO beam!).
-            setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.10f });
+            // Shot 5 & 6 (0.2.8 Ergonomics Polish + Horizontal Giant Tabletop Showcase):
+            setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.05f });
+            setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.16f });
             load.Invoke(game, new object[] { 0 });
             var mHoriz = (MatchModel)model.GetValue(game);
             mHoriz.TestSetHands(
@@ -372,16 +372,18 @@ namespace Skyrelay.EditorTools
             Vector3 hBlueTop = Tower(0).transform.position + Vector3.up * (1.20f * boardT.lossyScale.x);
             Vector3 hPortTop = Tower(5).transform.position + Vector3.up * (1.02f * boardT.lossyScale.x);
             Quaternion giantHandRot = Quaternion.Euler(34f, -24f, -10f);
-            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.15f });
-            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.45f });
-            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.47f });
-            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.53f }); // selects Blue Citadel
-            setDirect.Invoke(game, new object[] { true, true, hPortTop + Vector3.up * 0.015f, giantHandRot, 0.95f, 22.60f }); // drags curved arc over horizontal sea!
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.20f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.04f, 22.50f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.52f });
+            setDirect.Invoke(game, new object[] { true, true, hBlueTop, giantHandRot, 0.96f, 22.60f }); // selects Blue Citadel
+            setDirect.Invoke(game, new object[] { true, true, hPortTop + Vector3.up * 0.015f, giantHandRot, 0.95f, 22.68f }); // drags curved arc over horizontal sea!
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("HorizontalGiant-Overview-LocalUnity.png");
+            Snapshot("Giant-0.2.8-Polish-LocalUnity.png");
 
             // Shot 5b (Decree-HandTable-LocalUnity.png): Drag "天火" card onto Red Citadel over horizontal tabletop.
             setDirect.Invoke(game, new object[] { true, false, hPortTop, giantHandRot, 0f, 22.85f });
+            setDirect.Invoke(game, new object[] { true, false, hPortTop, giantHandRot, 0f, 22.96f });
             load.Invoke(game, new object[] { 0 });
             var mCard = (MatchModel)model.GetValue(game);
             mCard.TestSetHands(
@@ -399,15 +401,15 @@ namespace Skyrelay.EditorTools
             setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.04f, 23.15f });
             setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.04f, 23.45f });
             setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.96f, 23.47f });
-            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.96f, 23.53f }); // grabs card 0!
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.95f, 23.60f });
+            setDirect.Invoke(game, new object[] { true, true, card0World, giantHandRot, 0.96f, 23.55f }); // grabs card 0!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.95f, 23.62f });
             refresh.Invoke(game, new object[] { 0.02f });
             Snapshot("Decree-HandTable-LocalUnity.png");
 
             // Shot 6 (HorizontalGiant-CardDrop-LocalUnity.png & Decree-CastEffect-LocalUnity.png):
             // Release "天火" meteor plummeting from high sky onto horizontal Red Citadel + fiery shockwave + IronWall dome on Blue Citadel + Enemy Thunderstorm flip-reveal!
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.64f });
-            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.70f }); // releases -> casts Skyfire!
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.66f });
+            setDirect.Invoke(game, new object[] { true, true, redTowerTop + Vector3.up * 0.014f, cardHandRot, 0.04f, 23.72f }); // releases -> casts Skyfire!
             mCard.CastCard(MatchModel.PlayerSide, 1, 0); // cast IronWall on Blue Citadel
             mCard.CastCard(2, 1, -1); // enemy casts Thunderstorm (remaining enemy cards: 3 -> 2!)
             Vector3 restHandPos = boardT.position + new Vector3(0.24f, 0.06f, -0.22f);
@@ -510,11 +512,11 @@ namespace Skyrelay.EditorTools
                 "继续征战 · 下一城",
                 "凯旋归港 · 风汐港",
                 "重整旗鼓 · 再战一局",
-                "轻戳或捏合立即开战",
-                "轻戳或捏合再战一局",
+                "捏合立即开战",
+                "捏合再战一局",
                 "休闲", "标准", "激战",
-                "食指轻戳或捏合  ·  左切规则，右选难度，选关开战",
-                "轻戳或捏合开战",
+                "捏合选关  ·  左切规则，右选难度，选关开战",
+                "捏合开战",
                 "已切换手柄  ·  扳机派兵，双手握持调沙盘",
                 "手部跟踪丢失  ·  已取消本次操作",
                 "自动对局演示  ·  进度已隔离",
@@ -539,12 +541,87 @@ namespace Skyrelay.EditorTools
             };
             foreach (string phrase in mustRender)
             {
+                if (phrase.Contains("轻戳"))
+                    throw new Exception($"Obsolete '轻戳' wording found in required phrase: {phrase}");
                 foreach (char c in phrase)
                 {
                     if (!(bool)containsKey.Invoke(glyphsDict, new object[] { c }))
                         throw new Exception($"Deck.bytes missing required Chinese glyph: '{c}' in \"{phrase}\"");
                 }
             }
+            // Verify zero residual '轻戳' wording in runtime scripts.
+            string scriptsDir = Path.Combine(Application.dataPath, "Skyrelay", "Scripts");
+            foreach (string csFile in Directory.GetFiles(scriptsDir, "*.cs"))
+            {
+                if (File.ReadAllText(csFile).Contains("轻戳"))
+                    throw new Exception($"Residual '轻戳' wording found in runtime script: {Path.GetFileName(csFile)}");
+            }
+
+            // 1b. 0.2.8 Initial Height & Delayed XR Alignment Verification (Seated 1.18m, Standing 1.65m, Device Origin 0m, and Delayed (0,0,0)->(0,1.60,0) + CameraOffset drop!).
+            var resetXr = typeof(SkyrelayGame).GetMethod("TestResetXrAlignmentState", flags);
+            var stepXr = typeof(SkyrelayGame).GetMethod("TestStepXrAlignment", flags);
+            var originUpdatedXr = typeof(SkyrelayGame).GetMethod("TestSimulateTrackingOriginUpdated", flags);
+            var titleTextField = typeof(SkyrelayGame).GetField("titleText", flags);
+            var scoreTextField = typeof(SkyrelayGame).GetField("scoreText", flags);
+            var goalTextField = typeof(SkyrelayGame).GetField("goalText", flags);
+            var enemyCardsField = typeof(SkyrelayGame).GetField("enemyCardsRoot", flags);
+
+            void AssertErgonomicVerticalFraming(Vector3 expectedHead, string label)
+            {
+                if (Vector3.Dot(board.up, Vector3.up) < 0.999f)
+                    throw new Exception($"[{label}] Tabletop must be strictly horizontal (board.up={board.up})");
+                float drop = expectedHead.y - board.position.y;
+                float fwd = Vector3.Distance(new Vector3(board.position.x, 0f, board.position.z), new Vector3(expectedHead.x, 0f, expectedHead.z));
+                if (drop < 0.36f || drop > 0.42f)
+                    throw new Exception($"[{label}] Tabletop drop {drop:F3}m outside [0.36, 0.42]m");
+                if (fwd < 0.50f || fwd > 0.56f)
+                    throw new Exception($"[{label}] Tabletop forward {fwd:F3}m outside [0.50, 0.56]m");
+                float scale = board.lossyScale.x;
+                var titleT = ((BillboardText)titleTextField.GetValue(game)).transform;
+                var scoreT = ((BillboardText)scoreTextField.GetValue(game)).transform;
+                var goalT = ((BillboardText)goalTextField.GetValue(game)).transform;
+                var enemyT = (Transform)enemyCardsField.GetValue(game);
+                float maxUiTopY = Mathf.Max(
+                    Mathf.Max(titleT.position.y + 0.64f * scale, scoreT.position.y + 0.46f * scale),
+                    Mathf.Max(goalT.position.y + 0.36f * scale, enemyT.position.y + 0.55f * scale));
+                if (maxUiTopY > expectedHead.y)
+                    throw new Exception($"[{label}] Highest UI edge ({maxUiTopY:F3}m) exceeds eye level ({expectedHead.y:F3}m)!");
+                foreach (var item in UnityEngine.Object.FindObjectsByType<InteractiveTarget>())
+                {
+                    if (item.Kind != InteractiveKind.Tower) continue;
+                    if (item.transform.position.y >= expectedHead.y - 0.20f)
+                        throw new Exception($"[{label}] Tower {item.Index} too high ({item.transform.position.y:F3}m vs eye {expectedHead.y:F3}m)");
+                }
+            }
+
+            // (a) Seated 1.18m, Standing 1.65m, Device Origin 0m:
+            foreach (var posture in new[] { ("Seated-1.18m", new Vector3(0f, 1.18f, 0f)), ("Standing-1.65m", new Vector3(0f, 1.65f, 0f)), ("DeviceOrigin-0m", Vector3.zero) })
+            {
+                resetXr.Invoke(game, null);
+                load.Invoke(game, new object[] { 0 });
+                for (int f = 0; f < 8; f++)
+                    stepXr.Invoke(game, new object[] { 0.03f, true, posture.Item2, 0f, 0f });
+                refresh.Invoke(game, new object[] { 0f });
+                AssertErgonomicVerticalFraming(posture.Item2, posture.Item1);
+            }
+            // (b) Delayed initialization: starts with stale CameraOffset=1.1176 & untracked (0,1.1176,0), then transitions to (0,0,0), then jumps to standing (0,1.60,0)!
+            resetXr.Invoke(game, null);
+            load.Invoke(game, new object[] { 0 });
+            for (int f = 0; f < 4; f++)
+                stepXr.Invoke(game, new object[] { 0.02f, false, new Vector3(0f, 1.1176f, 0f), 0f, 1.1176f });
+            for (int f = 0; f < 3; f++)
+                stepXr.Invoke(game, new object[] { 0.02f, true, Vector3.zero, 0f, 0f });
+            for (int f = 0; f < 8; f++)
+                stepXr.Invoke(game, new object[] { 0.03f, true, new Vector3(0f, 1.60f, 0f), 15f, 0f });
+            refresh.Invoke(game, new object[] { 0f });
+            AssertErgonomicVerticalFraming(new Vector3(0f, 1.60f, 0f), "DelayedInit-1.60m");
+            // (c) TrackingOriginUpdated re-aligns cleanly to a new seated height (1.15m):
+            originUpdatedXr.Invoke(game, null);
+            for (int f = 0; f < 8; f++)
+                stepXr.Invoke(game, new object[] { 0.03f, true, new Vector3(0f, 1.15f, 0f), 0f, 0f });
+            refresh.Invoke(game, new object[] { 0f });
+            AssertErgonomicVerticalFraming(new Vector3(0f, 1.15f, 0f), "OriginReset-1.15m");
+            Debug.Log("Initial height calibration checks (Seated 1.18m, Standing 1.65m, DeviceOrigin 0m, DelayedInit 0->1.60m, OriginReset 1.15m) PASSED.");
 
             // 2. Giant Mode TRUE Horizontal XZ Tabletop geometry & reachability check across ALL 23 missions (0..22) and HUD buttons.
             Vector3 head = new Vector3(0f, 1.56f, 0f);
@@ -630,20 +707,24 @@ namespace Skyrelay.EditorTools
             DirectStep(true, t0, 0.95f, 1.10f); // suppressed during 250ms switch guard
             if ((int)selectedField.GetValue(game) != 0) throw new Exception("Mode-switch guard failed to suppress early pinch");
             DirectStep(true, t0, 0f, 1.30f);
-            DirectStep(true, t0, 0.92f, 1.31f);
-            DirectStep(true, t0, 0.92f, 1.33f); // 20ms < 45ms debounce -> must NOT select yet
-            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Pinch debounce failed: triggered before 45ms");
-            DirectStep(true, t0, 0.92f, 1.37f); // >= 45ms -> selects tower 0 directly!
+            DirectStep(true, t0, 0.78f, 1.31f); // 0.78 < 0.84 raised threshold -> must NOT select (anti-false-trigger!)
+            DirectStep(true, t0, 0.78f, 1.40f);
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Loose relaxed pinch (0.78) wrongly triggered selection");
+            DirectStep(true, t0, 0f, 1.42f);
+            DirectStep(true, t0, 0.92f, 1.44f);
+            DirectStep(true, t0, 0.92f, 1.48f); // 40ms < 65ms debounce -> must NOT select yet
+            if ((int)selectedField.GetValue(game) != 0) throw new Exception("Pinch debounce failed: triggered before 65ms");
+            DirectStep(true, t0, 0.92f, 1.52f); // >= 65ms -> selects tower 0 directly!
             if ((int)selectedField.GetValue(game) != 1) throw new Exception("Direct on-building pinch failed to select tower 0");
             // Drag midway through empty air -> DragArc must activate (zero straight laser beam!).
             Vector3 midAir = Vector3.Lerp(t0, t1, 0.5f) + Vector3.up * 0.08f;
-            DirectStep(true, midAir, 0.92f, 1.40f);
+            DirectStep(true, midAir, 0.92f, 1.55f);
             var dragArc = (LineRenderer)dragArcField.GetValue(rightHandObj);
             if (!dragArc.gameObject.activeSelf) throw new Exception("Curved marching DragArc failed to appear during air drag");
             // Drag onto tower 1 and release -> dispatches immediately!
-            DirectStep(true, t1, 0.92f, 1.44f);
-            DirectStep(true, t1, 0.05f, 1.46f);
-            DirectStep(true, t1, 0.05f, 1.52f);
+            DirectStep(true, t1, 0.92f, 1.59f);
+            DirectStep(true, t1, 0.05f, 1.61f);
+            DirectStep(true, t1, 0.05f, 1.66f);
             if (m1.Orders != 1 || m1.Flights.Count != 1) throw new Exception("Direct on-building drag-release dispatch failed");
 
             // 4. Verify authentic Courier soldier meshes in active flight.
@@ -661,53 +742,101 @@ namespace Skyrelay.EditorTools
             Vector3 emptyAir = board.position + Vector3.up * 0.24f;
             DirectStep(true, h0, 0f, 2.00f);
             DirectStep(true, h0, 0.95f, 2.02f);
-            DirectStep(true, h0, 0.95f, 2.08f);
+            DirectStep(true, h0, 0.95f, 2.10f);
             if ((int)selectedField.GetValue(game) != 1) throw new Exception("Failed to select Windport tower 0");
-            DirectStep(true, emptyAir, 0.95f, 2.12f);
-            DirectStep(true, emptyAir, 0.05f, 2.14f);
-            DirectStep(true, emptyAir, 0.05f, 2.20f);
+            DirectStep(true, emptyAir, 0.95f, 2.14f);
+            DirectStep(true, emptyAir, 0.05f, 2.16f);
+            DirectStep(true, emptyAir, 0.05f, 2.22f);
             if (m0.Orders != 0 || (int)selectedField.GetValue(game) != 0)
                 throw new Exception("Releasing pinch in empty air did not cleanly cancel drag");
 
-            // 6. Left-hand tracking-loss mid-drag cancels cleanly without misfiring dispatch.
+            // 6. Left-hand tracking-loss mid-drag hides 3D hand rig IMMEDIATELY and cancels cleanly without misfiring dispatch.
             Vector3 h5 = TowerTouch(5);
+            var leftRig = rigField.GetValue(leftHandObj);
+            var pinchOrbField = leftHandObj.GetType().GetField("PinchOrb");
             DirectStep(false, h0, 0f, 2.50f);
             DirectStep(false, h0, 0f, 2.80f);
+            if (!(bool)leftRig.GetType().GetProperty("ActiveInHierarchy").GetValue(leftRig))
+                throw new Exception("Left 3D hand rig must be active when tracked");
             DirectStep(false, h0, 0.95f, 2.82f);
-            DirectStep(false, h0, 0.95f, 2.88f);
+            DirectStep(false, h0, 0.95f, 2.90f);
             if ((int)selectedField.GetValue(game) != 1) throw new Exception("Left-hand direct pinch failed to select Windport tower 0");
-            DirectStep(false, h5, 0.95f, 2.92f);
+            DirectStep(false, h5, 0.95f, 2.94f);
             setDirect.Invoke(game, new object[] { false, false, h5, Quaternion.identity, 0f, 2.96f });
+            // Immediate frame-0 hide assertion when hand leaves tracking!
+            if ((bool)leftRig.GetType().GetProperty("ActiveInHierarchy").GetValue(leftRig))
+                throw new Exception("3D hand rig must hide IMMEDIATELY (activeInHierarchy==false) on tracking loss!");
+            if (((GameObject)pinchOrbField.GetValue(leftHandObj)).activeSelf)
+                throw new Exception("PinchOrb must hide immediately on tracking loss");
             if (m0.Orders != 0) throw new Exception("Brief optical tracking dropout misfired dispatch");
-            setDirect.Invoke(game, new object[] { false, false, h5, Quaternion.identity, 0f, 3.22f });
+            setDirect.Invoke(game, new object[] { false, false, h5, Quaternion.identity, 0f, 3.05f }); // 0.09s <= 0.10s cancels cleanly!
             if (m0.Orders != 0 || (int)selectedField.GetValue(game) != 0)
-                throw new Exception("Sustained optical tracking loss failed to cancel drag");
+                throw new Exception("Sustained optical tracking loss (<=0.10s) failed to cancel drag");
             string cancelNotice = (string)noticeField.GetValue(game);
             if (string.IsNullOrEmpty(cancelNotice) || !cancelNotice.Contains("跟踪丢失"))
                 throw new Exception("Optical tracking loss did not show Chinese cancel notice");
+            // Resume tracking -> 3D hand rig cleanly re-appears!
+            DirectStep(false, h0, 0f, 3.15f);
+            if (!(bool)leftRig.GetType().GetProperty("ActiveInHierarchy").GetValue(leftRig))
+                throw new Exception("3D hand rig failed to re-appear when tracking resumed");
+            setDirect.Invoke(game, new object[] { false, false, h0, Quaternion.identity, 0f, 3.20f });
+            setDirect.Invoke(game, new object[] { false, false, h0, Quaternion.identity, 0f, 3.30f });
 
-            // 7. Direct index-finger poke on near-edge HUD buttons & mission cards (open hand, zero pinch, zero ray!).
+            // 7. 0.2.8 NO DIRECT POKE + PINCH-ONLY on HUD buttons, cards, mission cards & 3D Victory Medallion!
             float clk = 3.60f;
-            void DirectPoke(InteractiveTarget target)
+            void OpenFingerSweepMustNotTrigger(InteractiveTarget target, string label)
             {
                 Vector3 away = board.position + Vector3.up * 0.25f;
                 DirectStep(true, away, 0f, clk); clk += 0.05f;
-                // IndexTip is ~2cm above pinchCenter when open, so offset down slightly so IndexTip enters button center.
-                Vector3 pokeCenter = target.transform.position - Vector3.up * 0.020f;
-                DirectStep(true, pokeCenter, 0f, clk); clk += 0.05f;
-                DirectStep(true, away, 0f, clk); clk += 0.30f;
+                // Sweep extended index finger & loose open hand right through button/card/medallion center -> 0 triggers!
+                Vector3 pokeCenter = target.transform.position - Vector3.up * 0.015f;
+                DirectStep(true, pokeCenter, 0.00f, clk); clk += 0.05f;
+                DirectStep(true, target.transform.position, 0.55f, clk); clk += 0.08f; // relaxed half-curled hand also 0 triggers!
+                DirectStep(true, target.transform.position, 0.00f, clk); clk += 0.05f;
+                // Verify hover highlight IS active while near target!
+                var hovered = rightHandObj.GetType().GetField("Hover").GetValue(rightHandObj) as InteractiveTarget;
+                if (hovered != target)
+                    throw new Exception($"Hover highlight missing when open hand rests on {label}");
+                DirectStep(true, away, 0f, clk); clk += 0.05f;
             }
-            DirectPoke(FindButton("map"));
-            if (!(bool)menuField.GetValue(game)) throw new Exception("Direct index-finger poke on 选关 failed to open menu");
-            DirectPoke(FindMissionCard(2));
-            if ((bool)menuField.GetValue(game)) throw new Exception("Direct index-finger poke on mission 2 card failed to close menu");
-            if (((MatchModel)modelField.GetValue(game)).Mission != 2) throw new Exception("Direct poke loaded wrong mission");
-            DirectPoke(FindButton("pause"));
-            if (!(bool)pausedField.GetValue(game)) throw new Exception("Direct poke on 暂停 failed");
-            DirectPoke(FindButton("pause"));
-            if ((bool)pausedField.GetValue(game)) throw new Exception("Direct poke on 继续 failed");
-            DirectPoke(FindButton("reset"));
-            if (((MatchModel)modelField.GetValue(game)).Time != 0f) throw new Exception("Direct poke on 重开 failed");
+            void PinchClick(InteractiveTarget target)
+            {
+                Vector3 away = board.position + Vector3.up * 0.25f;
+                DirectStep(true, away, 0f, clk); clk += 0.16f;
+                DirectStep(true, target.transform.position, 0f, clk); clk += 0.04f;
+                DirectStep(true, target.transform.position, 0.95f, clk); clk += 0.08f;
+                DirectStep(true, target.transform.position, 0.95f, clk); clk += 0.04f; // PinchDown triggers!
+                DirectStep(true, target.transform.position, 0.04f, clk); clk += 0.05f;
+                DirectStep(true, target.transform.position, 0.04f, clk); clk += 0.42f; // Release + button cooldown
+            }
+            // (a) Open finger sweeping/touching EVERY button & card MUST produce 0 triggers!
+            OpenFingerSweepMustNotTrigger(FindButton("map"), "选关");
+            if ((bool)menuField.GetValue(game)) throw new Exception("Direct poke must NOT open 选关 menu!");
+            OpenFingerSweepMustNotTrigger(FindButton("pause"), "暂停");
+            if ((bool)pausedField.GetValue(game)) throw new Exception("Direct poke must NOT trigger 暂停!");
+            OpenFingerSweepMustNotTrigger(FindButton("next"), "下一关");
+            if (((MatchModel)modelField.GetValue(game)).Mission != 0) throw new Exception("Direct poke must NOT trigger 下一关!");
+            var card0Before = Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(), t => t.Kind == InteractiveKind.Card && t.Index == 0);
+            OpenFingerSweepMustNotTrigger(card0Before, "Card 0");
+            if ((bool)rightHandObj.GetType().GetField("CardDragging").GetValue(rightHandObj))
+                throw new Exception("Direct poke must NOT grab tabletop card!");
+            // (b) Explicit Pinch triggers all HUD buttons & mission cards cleanly!
+            PinchClick(FindButton("map"));
+            if (!(bool)menuField.GetValue(game)) throw new Exception("Pinch on 选关 failed to open menu");
+            // Open finger sweep over mission card 2 MUST NOT load mission 2!
+            OpenFingerSweepMustNotTrigger(FindMissionCard(2), "Mission 2 Card");
+            if (!(bool)menuField.GetValue(game) || ((MatchModel)modelField.GetValue(game)).Mission != 0)
+                throw new Exception("Direct poke on Mission 2 card must NOT load mission!");
+            // Explicit Pinch on mission card 2 loads mission 2!
+            PinchClick(FindMissionCard(2));
+            if ((bool)menuField.GetValue(game)) throw new Exception("Pinch on mission 2 card failed to close menu");
+            if (((MatchModel)modelField.GetValue(game)).Mission != 2) throw new Exception("Pinch loaded wrong mission");
+            PinchClick(FindButton("pause"));
+            if (!(bool)pausedField.GetValue(game)) throw new Exception("Pinch on 暂停 failed");
+            PinchClick(FindButton("pause"));
+            if ((bool)pausedField.GetValue(game)) throw new Exception("Pinch on 继续 failed");
+            PinchClick(FindButton("reset"));
+            if (((MatchModel)modelField.GetValue(game)).Time != 0f) throw new Exception("Pinch on 重开 failed");
 
             // 8. Two-hand empty-space pinch moves and scales the tabletop!
             Vector3 emptyL = board.position + new Vector3(-0.18f, 0.24f, -0.05f);
@@ -715,19 +844,24 @@ namespace Skyrelay.EditorTools
             Vector3 preGrabPos = board.position;
             float preGrabScale = board.localScale.x;
             DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.30f;
-            DirectStep(false, emptyL, 0.95f, clk); DirectStep(true, emptyR, 0.95f, clk); clk += 0.06f;
+            DirectStep(false, emptyL, 0.95f, clk); DirectStep(true, emptyR, 0.95f, clk); clk += 0.08f;
             DirectStep(false, emptyL, 0.95f, clk); DirectStep(true, emptyR, 0.95f, clk); clk += 0.04f;
             if (!(bool)grabbingField.GetValue(game)) throw new Exception("Two-hand empty-space pinch failed to enter tabletop grab");
             DirectStep(false, emptyL + new Vector3(-0.08f, 0.07f, 0f), 0.95f, clk);
             DirectStep(true, emptyR + new Vector3(0.08f, 0.07f, 0f), 0.95f, clk); clk += 0.04f;
             if (Vector3.Distance(board.position, preGrabPos) < 0.04f || board.localScale.x <= preGrabScale * 1.15f)
                 throw new Exception("Two-hand empty-space pinch failed to move/scale tabletop");
+            Vector3 userMovedPos = board.position;
+            // Verify auto-alignment NEVER overrides user's manually dragged tabletop!
+            stepXr.Invoke(game, new object[] { 0.05f, true, new Vector3(0f, 1.80f, 0f), 45f, 0f });
+            if (Vector3.Distance(board.position, userMovedPos) > 0.001f)
+                throw new Exception("Auto-alignment wrongly overrode manually moved tabletop!");
             DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.06f;
-            DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.04f;
+            DirectStep(false, emptyL, 0f, clk); DirectStep(true, emptyR, 0f, clk); clk += 0.18f;
             if ((bool)grabbingField.GetValue(game)) throw new Exception("Releasing two-hand empty pinch failed to exit grab");
 
             // 8b. Verify 0.2.4 Monarch features: One-Stroke Multi-Tower Rally, Friendly Self-Reinforce Rally, Empty-Air Multi Cancel,
-            // Capture Inspire Buff, Swarm Size Scaling, Critical Danger Red Alert, Mid-Air Clash, Smart Window/Focus AI, and 3D Medallion Poke!
+            // Capture Inspire Buff, Swarm Size Scaling, Critical Danger Red Alert, Mid-Air Clash, Smart Window/Focus AI, and 3D Medallion Pinch-Only!
             load.Invoke(game, new object[] { 2 });
             refresh.Invoke(game, new object[] { 0f });
             var m2 = (MatchModel)modelField.GetValue(game);
@@ -737,17 +871,18 @@ namespace Skyrelay.EditorTools
             Vector3 emptyAir2 = board.position + Vector3.up * 0.24f;
             // Release left optical hand first
             setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.01f });
+            setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.12f });
             clk += 0.30f;
             // (a) One-stroke rally: pinch tower 0 -> sweep tower 1 -> drag to enemy tower 3 -> release dispatches BOTH simultaneously!
             DirectStep(true, m2t0, 0f, clk); clk += 0.05f;
-            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.08f;
             DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
             if ((int)selectedField.GetValue(game) != (1 << 0)) throw new Exception("Monarch rally failed to select initial tower 0");
             DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f;
             if ((int)selectedField.GetValue(game) != ((1 << 0) | (1 << 1))) throw new Exception("One-stroke sweep failed to rally tower 1");
             DirectStep(true, m2t3, 0.95f, clk); clk += 0.04f;
             DirectStep(true, m2t3, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, m2t3, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, m2t3, 0.04f, clk); clk += 0.18f;
             if (m2.Orders != 2 || m2.Flights.Count != 2) throw new Exception("One-stroke multi-tower rally failed to dispatch both towers simultaneously");
 
             // (b) One-stroke multi-rally released on friendly tower reinforces it; released in empty air cancels cleanly!
@@ -755,19 +890,19 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0f });
             var m2b = (MatchModel)modelField.GetValue(game);
             DirectStep(true, m2t0, 0f, clk); clk += 0.04f;
-            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.08f;
             DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
             DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f; // rallied {0, 1}
             DirectStep(true, emptyAir2, 0.95f, clk); clk += 0.04f;
             DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.18f;
             if (m2b.Orders != 0 || (int)selectedField.GetValue(game) != 0) throw new Exception("One-stroke multi-rally release in empty air did not cancel cleanly");
             // Now rally {0, 1} and release ON friendly tower 1 -> tower 0 reinforces tower 1!
-            DirectStep(true, m2t0, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, m2t0, 0.95f, clk); clk += 0.08f;
             DirectStep(true, m2t0, 0.95f, clk); clk += 0.04f;
             DirectStep(true, m2t1, 0.95f, clk); clk += 0.04f;
             DirectStep(true, m2t1, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, m2t1, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, m2t1, 0.04f, clk); clk += 0.18f;
             if (m2b.Orders != 1 || m2b.Flights.Count != 1 || m2b.Flights[0].From != 0 || m2b.Flights[0].To != 1)
                 throw new Exception("One-stroke multi-rally release on friendly tower failed to reinforce it");
 
@@ -779,7 +914,7 @@ namespace Skyrelay.EditorTools
                 (int)squadSizeMethod.Invoke(null, new object[] { 26 }) != 9)
                 throw new Exception("Troop swarm formation scaling (3/5/7/9) mismatch");
 
-            // Capture InspireUntil morale boost check + 3D Victory Medallion direct finger poke -> advances to next stage!
+            // Capture InspireUntil morale boost check + 3D Victory Medallion NO-POKE & PINCH-ONLY -> advances to next stage!
             load.Invoke(game, new object[] { 1 });
             refresh.Invoke(game, new object[] { 0f });
             var mInsp = (MatchModel)modelField.GetValue(game);
@@ -790,8 +925,11 @@ namespace Skyrelay.EditorTools
             refresh.Invoke(game, new object[] { 0.4f });
             var medRoot = (GameObject)typeof(SkyrelayGame).GetField("medallionRoot", flags).GetValue(game);
             if (medRoot == null || !medRoot.activeInHierarchy) throw new Exception("3D Victory Medallion failed to appear on win");
-            DirectPoke(medRoot.GetComponent<InteractiveTarget>());
-            if (((MatchModel)modelField.GetValue(game)).Mission != 2) throw new Exception("Direct index-finger poke on 3D Victory Medallion failed to enter next mission");
+            OpenFingerSweepMustNotTrigger(medRoot.GetComponent<InteractiveTarget>(), "3D Victory Medallion");
+            if (((MatchModel)modelField.GetValue(game)).Mission != 1)
+                throw new Exception("Direct poke on 3D Victory Medallion must NOT advance mission!");
+            PinchClick(medRoot.GetComponent<InteractiveTarget>());
+            if (((MatchModel)modelField.GetValue(game)).Mission != 2) throw new Exception("Pinch on 3D Victory Medallion failed to enter next mission");
 
             // (d) Mid-air head-on troop clash on same lane + Critical Danger red alert check!
             load.Invoke(game, new object[] { 2 });
@@ -931,37 +1069,37 @@ namespace Skyrelay.EditorTools
             Vector3 t0Touch = TowerTouch(0);
             Vector3 globalDrop = board.position + board.up * 0.04f;
             // Drag Skyfire into empty air -> release MUST cancel without consuming!
-            DirectStep(true, c0Pos, 0f, clk); clk += 0.04f;
-            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0f, clk); clk += 0.16f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.08f;
             DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f; // grabbed card 0
             DirectStep(true, emptyAir2, 0.95f, clk); clk += 0.04f;
             DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, emptyAir2, 0.04f, clk); clk += 0.18f;
             if (mDragCard.PlayerHand.Count != 3) throw new Exception("Dropping targeted card in empty air wrongly consumed card");
             // Drag Skyfire onto enemy tower 3 -> casts! (3 -> 2)
             c0Pos = FindCard(0).transform.position;
-            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.08f;
             DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
             DirectStep(true, t3Touch, 0.95f, clk); clk += 0.04f;
             DirectStep(true, t3Touch, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, t3Touch, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, t3Touch, 0.04f, clk); clk += 0.18f;
             if (mDragCard.PlayerHand.Count != 2) throw new Exception("Bare-hand Skyfire drag-cast failed (expected 2 cards left)");
             // Drag ForcedMarch (now slot 0) into battlefield center -> casts globally! (2 -> 1)
             c0Pos = FindCard(0).transform.position;
-            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.08f;
             DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
             DirectStep(true, globalDrop, 0.95f, clk); clk += 0.04f;
             DirectStep(true, globalDrop, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, globalDrop, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, globalDrop, 0.04f, clk); clk += 0.18f;
             if (mDragCard.PlayerHand.Count != 1 || !mDragCard.IsForcedMarchActive(1))
                 throw new Exception("Bare-hand ForcedMarch global drag-cast failed (expected 1 card left)");
             // Drag Conscript (now slot 0) onto friendly blue tower 0 -> casts! (1 -> 0)
             c0Pos = FindCard(0).transform.position;
-            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.06f;
+            DirectStep(true, c0Pos, 0.95f, clk); clk += 0.08f;
             DirectStep(true, c0Pos, 0.95f, clk); clk += 0.04f;
             DirectStep(true, t0Touch, 0.95f, clk); clk += 0.04f;
             DirectStep(true, t0Touch, 0.04f, clk); clk += 0.06f;
-            DirectStep(true, t0Touch, 0.04f, clk); clk += 0.04f;
+            DirectStep(true, t0Touch, 0.04f, clk); clk += 0.18f;
             if (mDragCard.PlayerHand.Count != 0) throw new Exception("Bare-hand Conscript drag-cast failed (expected 0 cards left)");
 
             // (4) Enemy Monarch AI casts a card and EnemyCardsRemaining decrements 3 -> 2!
@@ -1021,7 +1159,7 @@ namespace Skyrelay.EditorTools
             board.rotation = origBoardRot;
             board.localScale = origBoardScale;
             clearTime.Invoke(game, null);
-            Debug.Log($"All Giant-Mode tabletop (max reach {maxTowerReach:F2}m), 26-joint 3D hand, zero-beam, direct pinch-drag, empty-air cancel, direct poke, two-hand pinch grab, controller-switch, soldier-mesh, and Chinese glyph checks PASSED.");
+            Debug.Log($"All Giant-Mode 0.2.8 ergonomics (height calibration, max reach {maxTowerReach:F2}m), 26-joint 3D hand, immediate tracking-loss hide, zero-beam, pinch-only (zero direct poke), anti-false-trigger, one-stroke rally, card drag-cast, two-hand pinch grab, controller-switch, soldier-mesh, and Chinese glyph checks PASSED.");
         }
 
         static void VerifyGameplayStressAndBoundaries(
@@ -1075,26 +1213,36 @@ namespace Skyrelay.EditorTools
             if (mFreeze.Towers[3].FrozenUntil > 0f || mFreeze.Towers[3].IronWallUntil > 0f)
                 throw new Exception("Capturing frozen/IronWall tower leaked defender status onto new owner");
 
-            // (c) Mid-card-drag tracking loss (>=200ms) and controller switch both safely cancel without consuming card!
+            // (c) Mid-card-drag tracking loss immediately hides 3D hand rig & safely cancels within <=0.10s without consuming card!
             load.Invoke(game, new object[] { 2 });
             var mSafe = (MatchModel)modelField.GetValue(game);
             mSafe.TestSetHands(new[] { CardKind.Skyfire, CardKind.IronWall }, new[] { CardKind.Thunderstorm }, 99f);
             refresh.Invoke(game, new object[] { 0.02f });
             InteractiveTarget Card0() => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
                 t => t.Kind == InteractiveKind.Card && t.Index == 0);
+            var rightHandObj2 = typeof(SkyrelayGame).GetField("rightHand", flags).GetValue(game);
+            var rightRig2 = rightHandObj2.GetType().GetField("Rig").GetValue(rightHandObj2);
             Vector3 cPos = Card0().transform.position;
             setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0f, clk }); clk += 0.30f;
-            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.06f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.08f;
             setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.04f;
-            // Tracking loss for 0.25s while holding card -> cancels cleanly, still 2 cards!
-            setDirect.Invoke(game, new object[] { true, false, cPos, Quaternion.identity, 0f, clk }); clk += 0.25f;
+            if (!(bool)rightHandObj2.GetType().GetField("CardDragging").GetValue(rightHandObj2))
+                throw new Exception("Failed to grab card before tracking-loss test");
+            // Frame 0 of tracking loss: 3D hand model MUST disappear immediately!
+            setDirect.Invoke(game, new object[] { true, false, cPos, Quaternion.identity, 0f, clk });
+            if ((bool)rightRig2.GetType().GetProperty("ActiveInHierarchy").GetValue(rightRig2))
+                throw new Exception("3D hand rig stayed visible on frame 0 of tracking loss while holding card!");
+            // After 0.09s (<= 0.10s): held card safely snaps back without consuming!
+            clk += 0.09f;
             setDirect.Invoke(game, new object[] { true, false, cPos, Quaternion.identity, 0f, clk }); clk += 0.04f;
             refresh.Invoke(game, new object[] { 0.02f });
+            if ((bool)rightHandObj2.GetType().GetField("CardDragging").GetValue(rightHandObj2))
+                throw new Exception("Held card did not snap back within 0.10s of tracking loss");
             if (mSafe.PlayerHand.Count != 2) throw new Exception("Tracking loss during card drag wrongly consumed card");
             // Re-grab card then switch immediately to controller -> cancels cleanly, still 2 cards!
             cPos = Card0().transform.position;
             setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0f, clk }); clk += 0.30f;
-            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.06f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.08f;
             setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.04f;
             setController.Invoke(game, new object[] { true, true, new Vector3(0.2f, 1.4f, 0.4f), Quaternion.identity, false, false, false, clk }); clk += 0.04f;
             refresh.Invoke(game, new object[] { 0.02f });

@@ -110,8 +110,8 @@ namespace Skyrelay.EditorTools
             ConfigureOpenXRFeatures();
             string version = Environment.GetEnvironmentVariable("SKYRELAY_VERSION");
             string code = Environment.GetEnvironmentVariable("SKYRELAY_VERSION_CODE");
-            PlayerSettings.bundleVersion = string.IsNullOrEmpty(version) ? "0.2.7" : version;
-            PlayerSettings.Android.bundleVersionCode = string.IsNullOrEmpty(code) ? 8 : int.Parse(code);
+            PlayerSettings.bundleVersion = string.IsNullOrEmpty(version) ? "0.2.8" : version;
+            PlayerSettings.Android.bundleVersionCode = string.IsNullOrEmpty(code) ? 9 : int.Parse(code);
             Directory.CreateDirectory(outputPath);
             EditorUserBuildSettings.exportAsGoogleAndroidProject = true;
             EditorUserBuildSettings.androidBuildSystem = AndroidBuildSystem.Gradle;

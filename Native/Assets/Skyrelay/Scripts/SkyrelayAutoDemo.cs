@@ -169,7 +169,7 @@ namespace Skyrelay
             {
                 // Anchor single-eye capture camera directly in front-above the live horizontal tabletop
                 // so BOTH the worn headset user AND the captured 36s video view the board straight-on at ~34.7°!
-                Vector3 camPos = boardRoot.position + boardRoot.rotation * new Vector3(0f, 0.48f, -0.70f);
+                Vector3 camPos = boardRoot.position + boardRoot.rotation * new Vector3(0f, 0.50f, -0.72f);
                 Vector3 lookTarget = boardRoot.position + boardRoot.rotation * new Vector3(0f, 0.01f, -0.02f);
                 demoCaptureCam.transform.position = camPos;
                 demoCaptureCam.transform.rotation = Quaternion.LookRotation(lookTarget - camPos, Vector3.up);
@@ -286,8 +286,8 @@ namespace Skyrelay
                 if (demoStageClock >= 0.90f)
                 {
                     demoPhase = 1;
-                    DemoPoseHand(t0, 0.96f, 0.06f);
-                    DemoPoseHand(t0, 0.96f, 0.06f);
+                    DemoPoseHand(t0, 0.96f, 0.08f);
+                    DemoPoseHand(t0, 0.96f, 0.08f);
                 }
             }
             else if (demoPhase == 1)
@@ -298,8 +298,8 @@ namespace Skyrelay
                 if (demoStageClock >= 2.25f)
                 {
                     demoPhase = 2;
-                    DemoPoseHand(t3, 0.04f, 0.06f);
-                    DemoPoseHand(t3, 0.04f, 0.06f); // Dispatches Blue -> Beacon!
+                    DemoPoseHand(t3, 0.04f, 0.08f);
+                    DemoPoseHand(t3, 0.04f, 0.08f); // Dispatches Blue -> Beacon!
                     match.Send(6, 3, 2); // Red contests Beacon -> clash!
                     match.Send(0, 5, 1);
                 }
@@ -312,8 +312,8 @@ namespace Skyrelay
                 if (demoStageClock >= 3.35f)
                 {
                     demoPhase = 3;
-                    DemoPoseHand(c0, 0.96f, 0.06f);
-                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Skyfire card!
+                    DemoPoseHand(c0, 0.96f, 0.08f);
+                    DemoPoseHand(c0, 0.96f, 0.08f); // Grabs Skyfire card!
                 }
             }
             else if (demoPhase == 3)
@@ -324,8 +324,8 @@ namespace Skyrelay
                 if (demoStageClock >= 5.20f)
                 {
                     demoPhase = 4;
-                    DemoPoseHand(t6, 0.04f, 0.06f);
-                    DemoPoseHand(t6, 0.04f, 0.06f); // Drops Skyfire meteor on Red Citadel!
+                    DemoPoseHand(t6, 0.04f, 0.08f);
+                    DemoPoseHand(t6, 0.04f, 0.08f); // Drops Skyfire meteor on Red Citadel!
                 }
             }
             else if (demoPhase == 4)
@@ -362,8 +362,8 @@ namespace Skyrelay
                 if (demoStageClock >= 0.60f)
                 {
                     demoPhase = 1;
-                    DemoPoseHand(t0, 0.96f, 0.06f);
-                    DemoPoseHand(t0, 0.96f, 0.06f); // Selects Blue 0
+                    DemoPoseHand(t0, 0.96f, 0.08f);
+                    DemoPoseHand(t0, 0.96f, 0.08f); // Selects Blue 0
                 }
             }
             else if (demoPhase == 1)
@@ -379,8 +379,8 @@ namespace Skyrelay
                 if (demoStageClock >= 3.55f)
                 {
                     demoPhase = 3;
-                    DemoPoseHand(t3, 0.04f, 0.06f);
-                    DemoPoseHand(t3, 0.04f, 0.06f); // Simultaneous multi-tower dispatch!
+                    DemoPoseHand(t3, 0.04f, 0.08f);
+                    DemoPoseHand(t3, 0.04f, 0.08f); // Simultaneous multi-tower dispatch!
                 }
             }
             else if (demoPhase == 3)
@@ -436,8 +436,8 @@ namespace Skyrelay
                 if (demoStageClock >= 1.05f)
                 {
                     demoPhase = 1;
-                    DemoPoseHand(c0, 0.96f, 0.06f);
-                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs FrostSeal!
+                    DemoPoseHand(c0, 0.96f, 0.08f);
+                    DemoPoseHand(c0, 0.96f, 0.08f); // Grabs FrostSeal!
                 }
             }
             else if (demoPhase == 1)
@@ -447,8 +447,8 @@ namespace Skyrelay
                 if (demoStageClock >= 2.65f)
                 {
                     demoPhase = 2;
-                    DemoPoseHand(enemyPos, 0.04f, 0.06f);
-                    DemoPoseHand(enemyPos, 0.04f, 0.06f); // Drops FrostSeal!
+                    DemoPoseHand(enemyPos, 0.04f, 0.08f);
+                    DemoPoseHand(enemyPos, 0.04f, 0.08f); // Drops FrostSeal!
                 }
             }
             else if (demoPhase == 2)
@@ -458,8 +458,8 @@ namespace Skyrelay
                 if (demoStageClock >= 4.05f)
                 {
                     demoPhase = 3;
-                    DemoPoseHand(c0, 0.96f, 0.06f);
-                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Conscript!
+                    DemoPoseHand(c0, 0.96f, 0.08f);
+                    DemoPoseHand(c0, 0.96f, 0.08f); // Grabs Conscript!
                 }
             }
             else if (demoPhase == 3)
@@ -469,8 +469,8 @@ namespace Skyrelay
                 if (demoStageClock >= 5.55f)
                 {
                     demoPhase = 4;
-                    DemoPoseHand(ownPos, 0.04f, 0.06f);
-                    DemoPoseHand(ownPos, 0.04f, 0.06f); // Drops Conscript!
+                    DemoPoseHand(ownPos, 0.04f, 0.08f);
+                    DemoPoseHand(ownPos, 0.04f, 0.08f); // Drops Conscript!
                 }
             }
             else
@@ -495,8 +495,8 @@ namespace Skyrelay
                 if (demoStageClock >= 1.05f)
                 {
                     demoPhase = 1;
-                    DemoPoseHand(c0, 0.96f, 0.06f);
-                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Thunderstorm!
+                    DemoPoseHand(c0, 0.96f, 0.08f);
+                    DemoPoseHand(c0, 0.96f, 0.08f); // Grabs Thunderstorm!
                 }
             }
             else if (demoPhase == 1)
@@ -506,8 +506,8 @@ namespace Skyrelay
                 if (demoStageClock >= 2.45f)
                 {
                     demoPhase = 2;
-                    DemoPoseHand(center, 0.04f, 0.06f);
-                    DemoPoseHand(center, 0.04f, 0.06f); // Releases Thunderstorm!
+                    DemoPoseHand(center, 0.04f, 0.08f);
+                    DemoPoseHand(center, 0.04f, 0.08f); // Releases Thunderstorm!
                 }
             }
             else if (demoPhase == 2)
@@ -517,8 +517,8 @@ namespace Skyrelay
                 if (demoStageClock >= 3.75f)
                 {
                     demoPhase = 3;
-                    DemoPoseHand(c0, 0.96f, 0.06f);
-                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Skyfire!
+                    DemoPoseHand(c0, 0.96f, 0.08f);
+                    DemoPoseHand(c0, 0.96f, 0.08f); // Grabs Skyfire!
                 }
             }
             else if (demoPhase == 3)
@@ -528,8 +528,8 @@ namespace Skyrelay
                 if (demoStageClock >= 5.35f)
                 {
                     demoPhase = 4;
-                    DemoPoseHand(enemyPos, 0.04f, 0.06f);
-                    DemoPoseHand(enemyPos, 0.04f, 0.06f); // Drops Skyfire meteor!
+                    DemoPoseHand(enemyPos, 0.04f, 0.08f);
+                    DemoPoseHand(enemyPos, 0.04f, 0.08f); // Drops Skyfire meteor!
                 }
             }
             else
