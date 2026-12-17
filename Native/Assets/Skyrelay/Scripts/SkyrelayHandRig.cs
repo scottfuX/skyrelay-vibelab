@@ -100,8 +100,10 @@ namespace Skyrelay
 
             thumbGlow = Visuals.Primitive(PrimitiveType.Sphere, "ThumbGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
             RemoveCollider(thumbGlow);
+            thumbGlow.gameObject.SetActive(false);
             indexGlow = Visuals.Primitive(PrimitiveType.Sphere, "IndexGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
             RemoveCollider(indexGlow);
+            indexGlow.gameObject.SetActive(false);
 
             root.SetActive(false);
         }
@@ -279,14 +281,9 @@ namespace Skyrelay
                 wristCuff.gameObject.SetActive(false);
             }
 
-            // Fingertip glow caps on Thumb & Index: subtle idle glow, bright gold/cyan on hover, crisp Mint on pinch!
-            Color glowCol = pinching ? activeMint : hovering ? Color.Lerp(hoverGold, activeMint, pinchStrength * 0.6f) : Color.Lerp(baseAccent, hoverGold, pinchStrength * 0.5f);
-            tipGlowMat.color = glowCol;
-            float tipScale = pinching ? .0155f : hovering ? .0165f : .0135f;
-            thumbGlow.position = worldJoints[ThumbTipIdx];
-            thumbGlow.localScale = Vector3.one * tipScale;
-            indexGlow.position = worldJoints[IndexTipIdx];
-            indexGlow.localScale = Vector3.one * tipScale;
+            // Keep fingertips clean & natural (no yellow/colored tip dots).
+            if (thumbGlow.gameObject.activeSelf) thumbGlow.gameObject.SetActive(false);
+            if (indexGlow.gameObject.activeSelf) indexGlow.gameObject.SetActive(false);
         }
 
         public void Dispose()

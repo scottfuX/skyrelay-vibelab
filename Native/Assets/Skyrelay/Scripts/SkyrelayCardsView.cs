@@ -230,8 +230,8 @@ namespace Skyrelay
             if (playerCardsRoot == null) return;
             if (giant)
             {
-                playerCardsRoot.localPosition = new Vector3(0f, 0.06f, -6.55f);
-                enemyCardsRoot.localPosition = new Vector3(5.85f, 3.10f, 5.15f);
+                playerCardsRoot.localPosition = new Vector3(0f, -0.78f, -6.85f);
+                enemyCardsRoot.localPosition = new Vector3(6.10f, 3.90f, 5.40f);
             }
             else
             {
@@ -340,9 +340,10 @@ namespace Skyrelay
                 Vector3 targetLocal;
                 if (held)
                 {
+                    var viewCam = DemoCamera;
                     Vector3 dragWorld = dragHand.Optical
-                        ? dragHand.PinchWorldPosition + (eye ? (eye.transform.up * 0.068f - eye.transform.right * 0.058f - eye.transform.forward * 0.055f) : Vector3.up * 0.068f)
-                        : dragHand.HitPoint + (eye ? (eye.transform.up * 0.055f - eye.transform.forward * 0.055f) : Vector3.up * 0.055f);
+                        ? dragHand.PinchWorldPosition + (viewCam ? (viewCam.transform.up * 0.068f - viewCam.transform.right * 0.058f - viewCam.transform.forward * 0.055f) : Vector3.up * 0.068f)
+                        : dragHand.HitPoint + (viewCam ? (viewCam.transform.up * 0.055f - viewCam.transform.forward * 0.055f) : Vector3.up * 0.055f);
                     targetLocal = playerCardsRoot.InverseTransformPoint(dragWorld);
                 }
                 else
@@ -363,9 +364,9 @@ namespace Skyrelay
                 float scale = held ? 0.90f : hovered ? 1.12f : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
                 if (giantTabletop && !held && boardRoot != null)
-                    view.Visual.rotation = boardRoot.rotation * Quaternion.Euler(42f, 0f, 0f);
-                else if (eye != null)
-                    view.Visual.rotation = eye.transform.rotation;
+                    view.Visual.rotation = boardRoot.rotation * Quaternion.Euler(36f, 0f, 0f);
+                else if (DemoCamera != null)
+                    view.Visual.rotation = DemoCamera.transform.rotation;
                 view.FrameRenderer.sharedMaterial = (hovered || held) ? cardGoldBrightMat : cardGoldMat;
             }
 
@@ -399,8 +400,8 @@ namespace Skyrelay
                 for (int i = 0; i < MaxCardViews; i++)
                 {
                     enemyCardBacks[i].SetActive(i < rem);
-                    if (i < rem && eye != null)
-                        enemyCardBacks[i].transform.rotation = eye.transform.rotation * Quaternion.Euler(0f, 0f, (1 - i) * 7f);
+                    if (i < rem && DemoCamera != null)
+                        enemyCardBacks[i].transform.rotation = DemoCamera.transform.rotation * Quaternion.Euler(0f, 0f, (1 - i) * 7f);
                 }
                 string label = $"敌牌 {rem}";
                 if (enemyCardsBadge.text != label) enemyCardsBadge.text = label;
@@ -422,7 +423,7 @@ namespace Skyrelay
                     enemyRevealView.Root.SetActive(true);
                     BindCardFace(enemyRevealView, enemyRevealKind);
                     Vector3 startLocal = enemyCardsRoot.localPosition;
-                    Vector3 midLocal = new Vector3(0f, 2.82f, 2.55f);
+                    Vector3 midLocal = new Vector3(0f, 3.15f, 2.55f);
                     Vector3 pos = t < 0.72f
                         ? Vector3.Lerp(startLocal, midLocal, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.30f)))
                         : Vector3.Lerp(midLocal, enemyRevealEndLocal, Mathf.SmoothStep(0f, 1f, (t - 0.72f) / 0.28f));
@@ -430,7 +431,7 @@ namespace Skyrelay
                     float flipAngle = t < 0.28f ? Mathf.Lerp(180f, 0f, t / 0.28f) : 0f;
                     float scale = t < 0.72f ? 1.15f : Mathf.Lerp(1.15f, 0.35f, (t - 0.72f) / 0.28f);
                     enemyRevealView.Root.transform.localScale = Vector3.one * scale;
-                    if (eye != null) enemyRevealView.Visual.rotation = eye.transform.rotation * Quaternion.Euler(0f, flipAngle, 0f);
+                    if (DemoCamera != null) enemyRevealView.Visual.rotation = DemoCamera.transform.rotation * Quaternion.Euler(0f, flipAngle, 0f);
                     enemyRevealView.FrameRenderer.sharedMaterial = cardEnemyTrimMat;
                 }
             }

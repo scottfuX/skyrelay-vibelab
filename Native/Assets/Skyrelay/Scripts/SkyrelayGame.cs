@@ -301,17 +301,17 @@ namespace Skyrelay
             hudRoot.localRotation = Quaternion.identity;
             if (giant)
             {
-                titleText.transform.localPosition = new Vector3(-4.85f, 3.25f, 5.25f);
-                scoreText.transform.localPosition = new Vector3(1.55f, 3.25f, 5.25f);
-                goalText.transform.localPosition = new Vector3(0f, 2.55f, 4.95f);
-                detailText.transform.localPosition = new Vector3(0f, 0.16f, -5.35f);
-                SetButtonPos("group", new Vector3(-4.95f, 0.16f, -5.35f));
-                SetButtonPos("difficulty", new Vector3(4.95f, 0.16f, -5.35f));
-                SetButtonPos("rules", new Vector3(-4.95f, 0.16f, -5.35f));
-                SetButtonPos("pause", new Vector3(-5.75f, 0.06f, -6.55f));
-                SetButtonPos("map", new Vector3(-4.05f, 0.06f, -6.55f));
-                SetButtonPos("reset", new Vector3(4.05f, 0.06f, -6.55f));
-                SetButtonPos("next", new Vector3(5.75f, 0.06f, -6.55f));
+                titleText.transform.localPosition = new Vector3(-5.10f, 4.05f, 5.50f);
+                scoreText.transform.localPosition = new Vector3(1.55f, 4.05f, 5.50f);
+                goalText.transform.localPosition = new Vector3(0f, 3.25f, 5.20f);
+                detailText.transform.localPosition = new Vector3(0f, -0.42f, -5.65f);
+                SetButtonPos("group", new Vector3(-5.15f, -0.42f, -5.65f));
+                SetButtonPos("difficulty", new Vector3(5.15f, -0.42f, -5.65f));
+                SetButtonPos("rules", new Vector3(-5.15f, -0.42f, -5.65f));
+                SetButtonPos("pause", new Vector3(-5.85f, -0.78f, -6.85f));
+                SetButtonPos("map", new Vector3(-4.15f, -0.78f, -6.85f));
+                SetButtonPos("reset", new Vector3(4.15f, -0.78f, -6.85f));
+                SetButtonPos("next", new Vector3(5.85f, -0.78f, -6.85f));
                 if (medallionRoot != null) medallionRoot.transform.localPosition = new Vector3(0f, 1.75f, -0.85f);
                 ApplyCardTrayLayout(true);
                 Transform menuTitle = menuRoot.Find("Menu Title");
@@ -1765,8 +1765,9 @@ namespace Skyrelay
             }
             if(!paused && !grabbing && !menuOpen) clock+=dt;
             course.SetFloat("_Clock", clock);
-            voyage.Draw(eye,clock);
-            effects.Begin(eye, clock);
+            var viewCam = DemoCamera;
+            voyage.Draw(viewCam, clock);
+            effects.Begin(viewCam, clock);
             for(int i=0;i<terrain.Count;i++)
                 if(match.Map.obstacles[i].hp>0) terrain[i].SetActive(match.Durability[i]>0);
             UpdateHoverState();
@@ -2043,7 +2044,8 @@ namespace Skyrelay
             if (medallionSub.text != sub) medallionSub.text = sub;
             if (medallionCoreRenderer != null)
                 medallionCoreRenderer.sharedMaterial = won ? medallionWinMat : medallionLoseMat;
-            if (eye != null) medallionRoot.transform.rotation = eye.transform.rotation;
+            var viewCam = DemoCamera;
+            if (viewCam != null) medallionRoot.transform.rotation = viewCam.transform.rotation;
             bool hovered = IsHovering(medallionRoot);
             float popT = Mathf.Clamp01((clock - finishedAt) / 0.34f);
             float popScale = Mathf.Lerp(0.22f, 1f, Mathf.SmoothStep(0f, 1f, popT)) + Mathf.Sin(popT * Mathf.PI) * 0.08f;

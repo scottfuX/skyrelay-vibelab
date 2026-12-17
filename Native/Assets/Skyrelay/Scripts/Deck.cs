@@ -7,6 +7,7 @@ namespace Skyrelay
 {
     public sealed class BillboardText : MonoBehaviour
     {
+        public static Camera OverrideCamera;
         internal Deck Face;
         internal Mesh Mesh;
         internal float Em, MaxWidth;
@@ -39,7 +40,7 @@ namespace Skyrelay
         void LateUpdate()
         {
             if (!enabled) return;
-            var camera = Camera.main;
+            var camera = OverrideCamera != null ? OverrideCamera : Camera.main;
             if (camera) transform.rotation = camera.transform.rotation;
         }
 

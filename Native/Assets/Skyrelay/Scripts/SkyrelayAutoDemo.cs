@@ -14,6 +14,7 @@ namespace Skyrelay
         bool autoDemoEnabled;
         bool demoCaptureFrames;
         bool demoCaptureDone;
+        bool demoBoardAnchored;
         int demoStage;
         int demoPhase;
         float demoStageClock;
@@ -105,6 +106,7 @@ namespace Skyrelay
                 demoCaptureCam.targetTexture = demoCaptureRt;
                 demoCaptureCam.enabled = true;
             }
+            BillboardText.OverrideCamera = demoCaptureCam;
             StartCoroutine(DemoCaptureEndOfFrameLoop());
         }
 
@@ -119,6 +121,7 @@ namespace Skyrelay
                 {
                     demoCaptureDone = true;
                     demoCaptureCam.enabled = false;
+                    BillboardText.OverrideCamera = null;
                     try { File.WriteAllText(Path.Combine(demoCaptureDir, "done.flag"), demoCapturedCount.ToString()); } catch (Exception) { }
                     Debug.Log($"Skyrelay demo single-eye capture finished: {demoCapturedCount} frames");
                     yield break;
@@ -153,18 +156,24 @@ namespace Skyrelay
             if (!autoDemoEnabled || boardRoot == null) return;
             giantTabletop = true;
             xrBoardCentered = true;
+            if (!demoBoardAnchored)
+            {
+                Vector3 headPos = (eye != null && eye.transform.position.sqrMagnitude > 0.0004f)
+                    ? eye.transform.position
+                    : new Vector3(0f, 1.56f, 0f);
+                float headYaw = eye != null ? eye.transform.eulerAngles.y : 0f;
+                PlaceGiantTabletop(headPos, headYaw);
+                demoBoardAnchored = true;
+            }
             if (demoCaptureFrames && demoCaptureCam != null)
             {
-                Vector3 giantHead = new Vector3(0f, 1.56f, 0f);
-                PlaceGiantTabletop(giantHead, 0f);
-                demoCaptureCam.transform.position = giantHead + new Vector3(0f, 0.16f, -0.20f);
-                demoCaptureCam.transform.rotation = Quaternion.LookRotation((boardRoot.position + new Vector3(0f, 0.01f, -0.01f)) - demoCaptureCam.transform.position, Vector3.up);
-                return;
+                // Anchor single-eye capture camera directly in front-above the live horizontal tabletop
+                // so BOTH the worn headset user AND the captured 36s video view the board straight-on at ~34.7°!
+                Vector3 camPos = boardRoot.position + boardRoot.rotation * new Vector3(0f, 0.48f, -0.70f);
+                Vector3 lookTarget = boardRoot.position + boardRoot.rotation * new Vector3(0f, 0.01f, -0.02f);
+                demoCaptureCam.transform.position = camPos;
+                demoCaptureCam.transform.rotation = Quaternion.LookRotation(lookTarget - camPos, Vector3.up);
             }
-            if (eye == null) return;
-            // Keep the tabletop strictly HORIZONTAL (XZ plane, zero wall tilt!) slightly below eye level
-            // using only the headset's horizontal yaw so the viewer naturally looks down ~33° like a giant.
-            PlaceGiantTabletop(eye.transform.position, eye.transform.eulerAngles.y);
         }
 
         void StartDemoStage(int stageIndex)
@@ -258,54 +267,85 @@ namespace Skyrelay
             }
         }
 
+        Vector3 DemoBoardPos(float bx, float by, float bz) =>
+            boardRoot != null ? boardRoot.TransformPoint(new Vector3(bx, by, bz)) : Vector3.zero;
+
         void StepDemoActWindport(float dt)
         {
-            Transform ct = DemoCamera.transform;
-            Vector3 rest = ct.position + ct.forward * 0.42f + ct.right * 0.16f - ct.up * 0.10f;
-            if (demoPhase == 0 && demoStageClock >= 0.8f)
+            Vector3 t0 = DemoTowerAnchor(0);
+            Vector3 t3 = DemoTowerAnchor(3);
+            Vector3 t6 = DemoTowerAnchor(6);
+            Vector3 c0 = playerCardViews[0].Root.transform.position;
+            Vector3 rest = DemoBoardPos(4.5f, 2.6f, -3.6f);
+
+            if (demoPhase == 0)
             {
-                demoPhase = 1;
-                match.Send(0, 3, 1); // Blue Citadel attacks Crystal Beacon
-                match.Send(6, 3, 2); // Red Citadel contests Beacon -> mid-air/beacon clash!
-                match.Send(0, 5, 1); // Blue dispatches to Windport Harbor
-                battleAudio?.PlayDispatch(2, DemoTowerAnchor(3));
+                // Phase 0 (0.0 .. 1.0s): Reach smoothly over Blue Citadel & pinch to drag to Crystal Beacon!
+                float u = Mathf.Clamp01(demoStageClock / 0.85f);
+                DemoPoseHand(Vector3.Lerp(rest, t0, Mathf.SmoothStep(0f, 1f, u)), 0.04f, dt);
+                if (demoStageClock >= 0.90f)
+                {
+                    demoPhase = 1;
+                    DemoPoseHand(t0, 0.96f, 0.06f);
+                    DemoPoseHand(t0, 0.96f, 0.06f);
+                }
             }
-            else if (demoPhase == 1 && demoStageClock >= 3.2f)
+            else if (demoPhase == 1)
             {
-                demoPhase = 2;
-                // Pose 3D giant hand grabbing Skyfire card (slot 0) and dragging toward Red Citadel (6)!
-                Vector3 c0 = playerCardViews[0].Root.transform.position;
-                DemoPoseHand(c0, 0f, 0.30f);
-                DemoPoseHand(c0, 0.96f, 0.06f);
-                DemoPoseHand(c0, 0.96f, 0.06f);
+                // Phase 1 (0.9 .. 2.3s): Smoothly drag golden arc from Blue Citadel to Crystal Beacon & release!
+                float u = Mathf.Clamp01((demoStageClock - 0.90f) / 1.25f);
+                DemoPoseHand(Vector3.Lerp(t0, t3, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.03f), 0.96f, dt);
+                if (demoStageClock >= 2.25f)
+                {
+                    demoPhase = 2;
+                    DemoPoseHand(t3, 0.04f, 0.06f);
+                    DemoPoseHand(t3, 0.04f, 0.06f); // Dispatches Blue -> Beacon!
+                    match.Send(6, 3, 2); // Red contests Beacon -> clash!
+                    match.Send(0, 5, 1);
+                }
             }
             else if (demoPhase == 2)
             {
-                float u = Mathf.Clamp01((demoStageClock - 3.2f) / 1.8f);
-                Vector3 c0 = playerCardViews[0].Root.transform.position;
-                Vector3 target = DemoTowerAnchor(6);
-                DemoPoseHand(Vector3.Lerp(c0, target, Mathf.SmoothStep(0f, 1f, u)), 0.95f, dt);
-                if (demoStageClock >= 5.2f)
+                // Phase 2 (2.25 .. 3.4s): Glide down to front-edge Skyfire card!
+                float u = Mathf.Clamp01((demoStageClock - 2.25f) / 1.05f);
+                DemoPoseHand(Vector3.Lerp(t3, c0, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 3.35f)
                 {
                     demoPhase = 3;
-                    DemoPoseHand(target, 0.04f, 0.06f);
-                    DemoPoseHand(target, 0.04f, 0.06f); // Releases Skyfire on Red Citadel!
+                    DemoPoseHand(c0, 0.96f, 0.06f);
+                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Skyfire card!
                 }
             }
-            else if (demoPhase == 3 && demoStageClock >= 6.4f)
+            else if (demoPhase == 3)
             {
-                demoPhase = 4;
-                if (match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, 0); // IronWall on Blue Citadel!
-                if (match.EnemyHand.Count > 0) match.CastCard(2, 0, -1); // Enemy Monarch flips & casts Thunderstorm!
-                DemoPoseHand(rest, 0.05f, dt);
+                // Phase 3 (3.35 .. 5.2s): Lift & carry Skyfire card across the horizontal tabletop onto Red Citadel!
+                float u = Mathf.Clamp01((demoStageClock - 3.35f) / 1.75f);
+                DemoPoseHand(Vector3.Lerp(c0, t6, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.05f), 0.96f, dt);
+                if (demoStageClock >= 5.20f)
+                {
+                    demoPhase = 4;
+                    DemoPoseHand(t6, 0.04f, 0.06f);
+                    DemoPoseHand(t6, 0.04f, 0.06f); // Drops Skyfire meteor on Red Citadel!
+                }
             }
-            else if (demoPhase >= 4)
+            else if (demoPhase == 4)
             {
-                DemoPoseHand(rest, 0.05f, dt);
+                // Phase 4 (5.2 .. 6.6s): Glide smoothly to IronWall card & drop onto Blue Citadel!
+                float u = Mathf.Clamp01((demoStageClock - 5.20f) / 1.25f);
+                DemoPoseHand(Vector3.Lerp(t6, t0, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * 0.03f, 0.05f, dt);
+                if (demoStageClock >= 6.50f)
+                {
+                    demoPhase = 5;
+                    if (match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, 0); // IronWall!
+                    if (match.EnemyHand.Count > 0) match.CastCard(2, 0, -1); // Enemy Thunderstorm flip-reveal!
+                }
             }
             else
             {
-                DemoPoseHand(Vector3.Lerp(rest, DemoTowerAnchor(0), 0.35f), 0.05f, dt);
+                // Gentle living patrol hover across the horizontal diorama
+                float sway = demoStageClock - 6.50f;
+                Vector3 patrol = Vector3.Lerp(t0, rest, Mathf.Clamp01(sway / 1.6f)) + boardRoot.rotation * new Vector3(Mathf.Sin(sway * 1.4f) * 0.04f, Mathf.Cos(sway * 1.8f) * 0.015f, 0f);
+                DemoPoseHand(patrol, 0.05f, dt);
             }
         }
 
@@ -314,51 +354,64 @@ namespace Skyrelay
             Vector3 t0 = DemoTowerAnchor(0);
             Vector3 t1 = DemoTowerAnchor(1);
             Vector3 t3 = DemoTowerAnchor(3);
-            Transform ct = DemoCamera.transform;
-            Vector3 rest = ct.position + ct.forward * 0.42f + ct.right * 0.16f - ct.up * 0.10f;
-            if (demoPhase == 0 && demoStageClock >= 0.6f)
+            Vector3 rest = DemoBoardPos(4.2f, 2.5f, -3.4f);
+            if (demoPhase == 0)
             {
-                demoPhase = 1;
-                DemoPoseHand(t0, 0.04f, 0.30f);
-                DemoPoseHand(t0, 0.96f, 0.06f);
-                DemoPoseHand(t0, 0.96f, 0.06f); // Selects Blue 0
+                float u = Mathf.Clamp01(demoStageClock / 0.55f);
+                DemoPoseHand(Vector3.Lerp(rest, t0, Mathf.SmoothStep(0f, 1f, u)), 0.04f, dt);
+                if (demoStageClock >= 0.60f)
+                {
+                    demoPhase = 1;
+                    DemoPoseHand(t0, 0.96f, 0.06f);
+                    DemoPoseHand(t0, 0.96f, 0.06f); // Selects Blue 0
+                }
             }
             else if (demoPhase == 1)
             {
-                float u = Mathf.Clamp01((demoStageClock - 0.6f) / 1.2f);
-                DemoPoseHand(Vector3.Lerp(t0, t1, u), 0.96f, dt); // One-stroke sweeps Blue 1!
-                if (demoStageClock >= 1.85f) demoPhase = 2;
+                float u = Mathf.Clamp01((demoStageClock - 0.60f) / 1.15f);
+                DemoPoseHand(Vector3.Lerp(t0, t1, Mathf.SmoothStep(0f, 1f, u)), 0.96f, dt); // One-stroke sweeps Blue 1!
+                if (demoStageClock >= 1.80f) demoPhase = 2;
             }
             else if (demoPhase == 2)
             {
-                float u = Mathf.Clamp01((demoStageClock - 1.85f) / 1.6f);
-                DemoPoseHand(Vector3.Lerp(t1, t3, u), 0.95f, dt); // Dual golden rally arcs onto Red 3!
-                if (demoStageClock >= 3.65f)
+                float u = Mathf.Clamp01((demoStageClock - 1.80f) / 1.65f);
+                DemoPoseHand(Vector3.Lerp(t1, t3, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.03f), 0.95f, dt); // Dual golden rally arcs onto Red 3!
+                if (demoStageClock >= 3.55f)
                 {
                     demoPhase = 3;
                     DemoPoseHand(t3, 0.04f, 0.06f);
                     DemoPoseHand(t3, 0.04f, 0.06f); // Simultaneous multi-tower dispatch!
                 }
             }
-            else if (demoPhase == 3 && demoStageClock >= 4.5f)
+            else if (demoPhase == 3)
             {
-                demoPhase = 4;
-                if (match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, -1); // ForcedMarch golden trails!
-                if (match.EnemyHand.Count > 0) match.CastCard(2, 0, 3); // Enemy Monarch casts IronWall!
-                DemoPoseHand(rest, 0.05f, dt);
+                Vector3 center = DemoBoardPos(0f, 1.4f, 0f);
+                float u = Mathf.Clamp01((demoStageClock - 3.55f) / 1.0f);
+                DemoPoseHand(Vector3.Lerp(t3, center, Mathf.SmoothStep(0f, 1f, u)), 0.06f, dt);
+                if (demoStageClock >= 4.60f)
+                {
+                    demoPhase = 4;
+                    if (match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, -1); // ForcedMarch golden trails!
+                    if (match.EnemyHand.Count > 0) match.CastCard(2, 0, 3); // Enemy Monarch casts IronWall!
+                }
             }
-            else if (demoPhase == 4 && demoStageClock >= 6.8f)
+            else if (demoPhase == 4)
             {
-                demoPhase = 5;
-                // Ensure clean conquest climax so the 3D Victory Medallion appears in frame!
-                match.Towers[2].Owner = 1;
-                match.Towers[2].Units = 20;
-                match.Towers[3].Units = 3;
-                match.SendGroup((1 << 0) | (1 << 1) | (1 << 2), 3, 1);
+                Vector3 center = DemoBoardPos(0f, 1.4f, 0f);
+                float u = Mathf.Clamp01((demoStageClock - 4.60f) / 2.0f);
+                DemoPoseHand(Vector3.Lerp(center, rest, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 6.8f)
+                {
+                    demoPhase = 5;
+                    match.Towers[2].Owner = 1;
+                    match.Towers[2].Units = 20;
+                    match.Towers[3].Units = 3;
+                    match.SendGroup((1 << 0) | (1 << 1) | (1 << 2), 3, 1);
+                }
             }
             else if (Finished && medallionRoot != null)
             {
-                Vector3 medApproach = medallionRoot.transform.position + ct.right * 0.13f - ct.forward * 0.05f - ct.up * 0.04f;
+                Vector3 medApproach = medallionRoot.transform.position + boardRoot.rotation * new Vector3(0.11f, -0.02f, -0.07f);
                 DemoPoseHand(medApproach, 0.06f, dt);
             }
             else
@@ -369,39 +422,121 @@ namespace Skyrelay
 
         void StepDemoActSunburst(float dt)
         {
-            Transform ct = DemoCamera.transform;
-            Vector3 rest = ct.position + ct.forward * 0.42f + ct.right * 0.16f - ct.up * 0.10f;
-            if (demoPhase == 0 && demoStageClock >= 1.2f)
+            int enemyIdx = match.Towers.FindIndex(t => t.Owner > MatchModel.PlayerSide);
+            int ownIdx = match.Towers.FindIndex(t => t.Owner == MatchModel.PlayerSide);
+            Vector3 c0 = playerCardViews[0].Root.transform.position;
+            Vector3 enemyPos = enemyIdx >= 0 ? DemoTowerAnchor(enemyIdx) : DemoBoardPos(2f, 1.4f, 0f);
+            Vector3 ownPos = ownIdx >= 0 ? DemoTowerAnchor(ownIdx) : DemoBoardPos(-3f, 1.4f, 0f);
+            Vector3 rest = DemoBoardPos(4.5f, 2.4f, -3.5f);
+
+            if (demoPhase == 0)
             {
-                demoPhase = 1;
-                int enemyIdx = match.Towers.FindIndex(t => t.Owner > MatchModel.PlayerSide);
-                if (enemyIdx >= 0 && match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, enemyIdx); // FrostSeal!
+                float u = Mathf.Clamp01(demoStageClock / 1.0f);
+                DemoPoseHand(Vector3.Lerp(rest, c0, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 1.05f)
+                {
+                    demoPhase = 1;
+                    DemoPoseHand(c0, 0.96f, 0.06f);
+                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs FrostSeal!
+                }
             }
-            else if (demoPhase == 1 && demoStageClock >= 4.0f)
+            else if (demoPhase == 1)
             {
-                demoPhase = 2;
-                int ownIdx = match.Towers.FindIndex(t => t.Owner == MatchModel.PlayerSide);
-                if (ownIdx >= 0 && match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, ownIdx); // Conscript!
+                float u = Mathf.Clamp01((demoStageClock - 1.05f) / 1.55f);
+                DemoPoseHand(Vector3.Lerp(c0, enemyPos, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.045f), 0.96f, dt);
+                if (demoStageClock >= 2.65f)
+                {
+                    demoPhase = 2;
+                    DemoPoseHand(enemyPos, 0.04f, 0.06f);
+                    DemoPoseHand(enemyPos, 0.04f, 0.06f); // Drops FrostSeal!
+                }
             }
-            DemoPoseHand(rest, 0.05f, dt);
+            else if (demoPhase == 2)
+            {
+                float u = Mathf.Clamp01((demoStageClock - 2.65f) / 1.35f);
+                DemoPoseHand(Vector3.Lerp(enemyPos, c0, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 4.05f)
+                {
+                    demoPhase = 3;
+                    DemoPoseHand(c0, 0.96f, 0.06f);
+                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Conscript!
+                }
+            }
+            else if (demoPhase == 3)
+            {
+                float u = Mathf.Clamp01((demoStageClock - 4.05f) / 1.45f);
+                DemoPoseHand(Vector3.Lerp(c0, ownPos, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.045f), 0.96f, dt);
+                if (demoStageClock >= 5.55f)
+                {
+                    demoPhase = 4;
+                    DemoPoseHand(ownPos, 0.04f, 0.06f);
+                    DemoPoseHand(ownPos, 0.04f, 0.06f); // Drops Conscript!
+                }
+            }
+            else
+            {
+                float sway = demoStageClock - 5.55f;
+                DemoPoseHand(Vector3.Lerp(ownPos, rest, Mathf.Clamp01(sway / 1.8f)), 0.05f, dt);
+            }
         }
 
         void StepDemoActSummit(float dt)
         {
-            Transform ct = DemoCamera.transform;
-            Vector3 rest = ct.position + ct.forward * 0.42f + ct.right * 0.16f - ct.up * 0.10f;
-            if (demoPhase == 0 && demoStageClock >= 1.4f)
+            int enemyIdx = match.Towers.FindIndex(t => t.Owner > MatchModel.PlayerSide);
+            Vector3 c0 = playerCardViews[0].Root.transform.position;
+            Vector3 center = DemoBoardPos(0f, 1.5f, 0f);
+            Vector3 enemyPos = enemyIdx >= 0 ? DemoTowerAnchor(enemyIdx) : DemoBoardPos(3.5f, 1.5f, 0.5f);
+            Vector3 rest = DemoBoardPos(4.5f, 2.4f, -3.5f);
+
+            if (demoPhase == 0)
             {
-                demoPhase = 1;
-                if (match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, -1); // Thunderstorm over Aurora!
+                float u = Mathf.Clamp01(demoStageClock / 1.0f);
+                DemoPoseHand(Vector3.Lerp(rest, c0, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 1.05f)
+                {
+                    demoPhase = 1;
+                    DemoPoseHand(c0, 0.96f, 0.06f);
+                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Thunderstorm!
+                }
             }
-            else if (demoPhase == 1 && demoStageClock >= 4.2f)
+            else if (demoPhase == 1)
             {
-                demoPhase = 2;
-                int enemyIdx = match.Towers.FindIndex(t => t.Owner > MatchModel.PlayerSide);
-                if (enemyIdx >= 0 && match.PlayerHand.Count > 0) match.CastCard(MatchModel.PlayerSide, 0, enemyIdx); // Skyfire climax!
+                float u = Mathf.Clamp01((demoStageClock - 1.05f) / 1.35f);
+                DemoPoseHand(Vector3.Lerp(c0, center, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.04f), 0.96f, dt);
+                if (demoStageClock >= 2.45f)
+                {
+                    demoPhase = 2;
+                    DemoPoseHand(center, 0.04f, 0.06f);
+                    DemoPoseHand(center, 0.04f, 0.06f); // Releases Thunderstorm!
+                }
             }
-            DemoPoseHand(rest, 0.05f, dt);
+            else if (demoPhase == 2)
+            {
+                float u = Mathf.Clamp01((demoStageClock - 2.45f) / 1.25f);
+                DemoPoseHand(Vector3.Lerp(center, c0, Mathf.SmoothStep(0f, 1f, u)), 0.05f, dt);
+                if (demoStageClock >= 3.75f)
+                {
+                    demoPhase = 3;
+                    DemoPoseHand(c0, 0.96f, 0.06f);
+                    DemoPoseHand(c0, 0.96f, 0.06f); // Grabs Skyfire!
+                }
+            }
+            else if (demoPhase == 3)
+            {
+                float u = Mathf.Clamp01((demoStageClock - 3.75f) / 1.55f);
+                DemoPoseHand(Vector3.Lerp(c0, enemyPos, Mathf.SmoothStep(0f, 1f, u)) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 0.05f), 0.96f, dt);
+                if (demoStageClock >= 5.35f)
+                {
+                    demoPhase = 4;
+                    DemoPoseHand(enemyPos, 0.04f, 0.06f);
+                    DemoPoseHand(enemyPos, 0.04f, 0.06f); // Drops Skyfire meteor!
+                }
+            }
+            else
+            {
+                float sway = demoStageClock - 5.35f;
+                DemoPoseHand(Vector3.Lerp(enemyPos, rest, Mathf.Clamp01(sway / 1.8f)), 0.05f, dt);
+            }
         }
 
         void AdvanceDemoStage()
@@ -412,6 +547,7 @@ namespace Skyrelay
 
         void DisposeDemoCapture()
         {
+            BillboardText.OverrideCamera = null;
             if (demoCaptureCam != null)
             {
                 demoCaptureCam.enabled = false;
