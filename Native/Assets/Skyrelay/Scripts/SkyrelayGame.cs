@@ -529,6 +529,7 @@ namespace Skyrelay
             terrain.Clear();
             ClearSelection();
             desktopHover = leftHand.Hover = rightHand.Hover = null;
+            urgentTower = hoverTower = -1;
             nextAlert = 0;
             scoreKey = -1;
             chapterText.text = mission == 0 ? "自由战" : $"第 {mission:00} 关";
@@ -624,7 +625,6 @@ namespace Skyrelay
                 match.Tick(dt);
             }
             RefreshVisuals(dt);
-            if (autoDemoEnabled) CaptureDemoFrameIfActive();
         }
 
         void UpdateHands()

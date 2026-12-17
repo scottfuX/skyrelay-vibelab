@@ -6,10 +6,13 @@ app:
   tags: [vibelab_server_vibe_app_tag_strategy]
   category: game
   icon: assets/icon.jpg
-  landscape: assets/landscape.jpg
+  landscape: assets/landscape.png
   detail_images:
-    - assets/detail-1.jpg
-    - assets/detail-2.jpg
+    - assets/detail-1.png
+    - assets/detail-2.png
+    - assets/detail-3.png
+    - assets/detail-4.png
+    - assets/detail-5.png
 version:
   name: 0.2.6
   notes: 完成全维度自动玩法压力巡检与体验打磨：修复占领被冰封/铁壁城池后状态残留问题，优化被冰封蓝塔中文提示（冰封中 · X.X 秒后解冻）与切手柄安全取消拖牌；优化拖拽卡牌与敌王翻牌亮面悬浮层级，彻底消除与哨塔兵力数字徽章的重叠；延续巨人裸手直拖（26 关节可见手指、零长射线）、一笔串连合围、6 张国策/天象手牌博弈与蓝方主堡 PICO 分层 SDF 图标。

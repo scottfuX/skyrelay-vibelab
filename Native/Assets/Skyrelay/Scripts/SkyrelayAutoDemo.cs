@@ -84,22 +84,66 @@ namespace Skyrelay
                 try { Directory.Delete(demoCaptureDir, true); } catch (Exception) { }
             }
             Directory.CreateDirectory(demoCaptureDir);
+            if (demoCaptureRt == null)
+            {
+                demoCaptureRt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
+                demoCaptureRt.Create();
+            }
+            if (demoCaptureTex == null)
+                demoCaptureTex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
             if (demoCaptureCam == null)
             {
                 var go = new GameObject("Demo SingleEye Capture Camera");
                 demoCaptureCam = go.AddComponent<Camera>();
-                demoCaptureCam.enabled = false;
                 demoCaptureCam.clearFlags = CameraClearFlags.SolidColor;
                 demoCaptureCam.backgroundColor = eye != null ? eye.backgroundColor : new Color(0.025f, 0.07f, 0.13f);
                 demoCaptureCam.nearClipPlane = 0.025f;
                 demoCaptureCam.farClipPlane = 85f;
                 demoCaptureCam.fieldOfView = 57f;
                 demoCaptureCam.stereoTargetEye = StereoTargetEyeMask.None;
+                demoCaptureCam.depth = -10f;
+                demoCaptureCam.targetTexture = demoCaptureRt;
+                demoCaptureCam.enabled = true;
             }
-            if (demoCaptureRt == null)
-                demoCaptureRt = new RenderTexture(1920, 1080, 24) { antiAliasing = 2 };
-            if (demoCaptureTex == null)
-                demoCaptureTex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+            StartCoroutine(DemoCaptureEndOfFrameLoop());
+        }
+
+        System.Collections.IEnumerator DemoCaptureEndOfFrameLoop()
+        {
+            var wait = new WaitForEndOfFrame();
+            while (autoDemoEnabled && demoCaptureFrames && !demoCaptureDone)
+            {
+                yield return wait;
+                if (demoCaptureRt == null || demoCaptureTex == null || demoCaptureCam == null) yield break;
+                if (demoCapturedCount >= DemoCaptureTargetFrames)
+                {
+                    demoCaptureDone = true;
+                    demoCaptureCam.enabled = false;
+                    try { File.WriteAllText(Path.Combine(demoCaptureDir, "done.flag"), demoCapturedCount.ToString()); } catch (Exception) { }
+                    Debug.Log($"Skyrelay demo single-eye capture finished: {demoCapturedCount} frames");
+                    yield break;
+                }
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = demoCaptureRt;
+                demoCaptureTex.ReadPixels(new Rect(0f, 0f, demoCaptureRt.width, demoCaptureRt.height), 0, 0);
+                demoCaptureTex.Apply();
+                RenderTexture.active = prev;
+                string path = Path.Combine(demoCaptureDir, $"frame_{demoCapturedCount:D4}.jpg");
+                File.WriteAllBytes(path, demoCaptureTex.EncodeToJPG(90));
+                demoCapturedCount++;
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (!autoDemoEnabled || !demoCaptureFrames || demoCaptureDone || demoCaptureCam == null) return;
+            voyage?.Draw(demoCaptureCam, clock);
+            if (medallionRoot != null && medallionRoot.activeSelf)
+                medallionRoot.transform.rotation = demoCaptureCam.transform.rotation;
+            foreach (var label in UnityEngine.Object.FindObjectsByType<BillboardText>(FindObjectsSortMode.None))
+            {
+                if (label.enabled) label.transform.rotation = demoCaptureCam.transform.rotation;
+            }
         }
 
         Camera DemoCamera => (autoDemoEnabled && demoCaptureFrames && demoCaptureCam != null) ? demoCaptureCam : eye;
@@ -121,7 +165,7 @@ namespace Skyrelay
             Transform cam = eye.transform;
             // Anchor diorama directly in front of live headset camera forward/up so single-eye renders
             // are centered and unclipped even when the headset rests flat on a desk.
-            boardRoot.position = cam.position + cam.forward * 0.56f + cam.up * 0.021f;
+            boardRoot.position = cam.position + cam.forward * 0.66f + cam.up * 0.015f;
             boardRoot.rotation = cam.rotation * Quaternion.Euler(-52.2f, 0f, 0f);
             boardRoot.localScale = Vector3.one * GiantBoardScale;
             if (hudRoot != null) ApplyHudLayout(true);
@@ -372,40 +416,13 @@ namespace Skyrelay
             StartDemoStage((demoStage + 1) % DemoPlaylist.Length);
         }
 
-        void CaptureDemoFrameIfActive()
-        {
-            if (!autoDemoEnabled || !demoCaptureFrames || demoCaptureDone || demoCaptureCam == null || demoCaptureRt == null)
-                return;
-            if (demoCapturedCount >= DemoCaptureTargetFrames)
-            {
-                demoCaptureDone = true;
-                try { File.WriteAllText(Path.Combine(demoCaptureDir, "done.flag"), demoCapturedCount.ToString()); } catch (Exception) { }
-                Debug.Log($"Skyrelay demo single-eye capture finished: {demoCapturedCount} frames");
-                return;
-            }
-            // Force all billboards & sky dome to orient cleanly to our single-eye capture camera before rendering.
-            voyage?.Draw(demoCaptureCam, clock);
-            if (medallionRoot != null && medallionRoot.activeSelf)
-                medallionRoot.transform.rotation = demoCaptureCam.transform.rotation;
-            foreach (var label in UnityEngine.Object.FindObjectsByType<BillboardText>(FindObjectsSortMode.None))
-            {
-                if (label.enabled) label.transform.rotation = demoCaptureCam.transform.rotation;
-            }
-            RenderTexture prev = RenderTexture.active;
-            demoCaptureCam.targetTexture = demoCaptureRt;
-            demoCaptureCam.Render();
-            RenderTexture.active = demoCaptureRt;
-            demoCaptureTex.ReadPixels(new Rect(0f, 0f, demoCaptureRt.width, demoCaptureRt.height), 0, 0);
-            demoCaptureTex.Apply();
-            demoCaptureCam.targetTexture = null;
-            RenderTexture.active = prev;
-            string path = Path.Combine(demoCaptureDir, $"frame_{demoCapturedCount:D4}.jpg");
-            File.WriteAllBytes(path, demoCaptureTex.EncodeToJPG(92));
-            demoCapturedCount++;
-        }
-
         void DisposeDemoCapture()
         {
+            if (demoCaptureCam != null)
+            {
+                demoCaptureCam.enabled = false;
+                demoCaptureCam.targetTexture = null;
+            }
             if (demoCaptureRt != null)
             {
                 demoCaptureRt.Release();

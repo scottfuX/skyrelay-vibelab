@@ -365,7 +365,7 @@ namespace Skyrelay
                 else if (OpticalActive && count > 1) Show("合围", $"连携 {count} 塔 {units} 人  ·  继续划过蓝塔或拖向目标松开");
                 else Show(count > 1 ? "联军" : "派兵", OpticalActive ? $"{count} 塔 {units} 人  ·  划过友塔合围，拖到目标松开" : $"{count} 塔 {units} 人  ·  指向目标预览航线");
             }
-            else if (urgentTower >= 0)
+            else if (urgentTower >= 0 && urgentTower < match.Towers.Count)
             {
                 var t = match.Towers[urgentTower];
                 var front = fronts[urgentTower];
@@ -386,7 +386,7 @@ namespace Skyrelay
                 };
                 Show(BattleGoal.Name(match.Goal.Type), tip);
             }
-            else if (hoverTower >= 0)
+            else if (hoverTower >= 0 && hoverTower < match.Towers.Count)
             {
                 var t = match.Towers[hoverTower];
                 if (t.Owner == MatchModel.PlayerSide)
