@@ -587,6 +587,8 @@ namespace Skyrelay
                 defender.Growth = 0f;
                 defender.Dispatches = 0;
                 defender.Recharge = DispatchSeconds;
+                defender.FrozenUntil = 0f;
+                defender.IronWallUntil = 0f;
                 defender.InspireUntil = owner == PlayerSide ? Time + InspireSeconds : 0f;
                 Impact?.Invoke(GroundPosition(defender), owner, ImpactKind.Capture);
                 TowerImpact?.Invoke(defender.Index, owner, ImpactKind.Capture);

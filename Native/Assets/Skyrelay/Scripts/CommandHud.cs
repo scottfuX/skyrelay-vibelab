@@ -390,7 +390,8 @@ namespace Skyrelay
             {
                 var t = match.Towers[hoverTower];
                 if (t.Owner == MatchModel.PlayerSide)
-                    Show("驻军", t.Dispatches == 0 ? $"整备中  ·  {t.Recharge:F1} 秒后可派兵" :
+                    Show("驻军", t.FrozenUntil > match.Time ? $"冰封中  ·  {t.FrozenUntil - match.Time:F1} 秒后解冻" :
+                        t.Dispatches == 0 ? $"整备中  ·  {t.Recharge:F1} 秒后可派兵" :
                         t.Units < 2 ? "兵力不足  ·  至少需要 2 人" : $"可派 {t.Units / 2} 人  ·  剩余 {t.Dispatches} 次");
                 else if (t.Kind == TowerKind.Beacon) Show("晶塔", "占领后以双倍速度增兵");
                 else if (t.Kind == TowerKind.Guard) Show("盾塔", "有守军时，每队抵消 2 点进攻");

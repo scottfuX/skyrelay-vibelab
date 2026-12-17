@@ -52,7 +52,7 @@ namespace Skyrelay.EditorTools
             MethodInfo refresh = typeof(SkyrelayGame).GetMethod("RefreshVisuals", BindingFlags.Instance | BindingFlags.NonPublic);
             if (enableDemo == null || stepDemo == null || matchField == null || refresh == null)
                 throw new Exception("Unable to access Skyrelay auto-demo hooks for sequence capture");
-            enableDemo.Invoke(game, new object[] { true });
+            enableDemo.Invoke(game, new object[] { true, false });
             MatchModel match = matchField.GetValue(game) as MatchModel;
             if (match == null) throw new Exception("Unable to access Skyrelay match for sequence capture");
 
@@ -501,6 +501,7 @@ namespace Skyrelay.EditorTools
                 "拖进沙盘中央松开释放  ·  拖回取消",
                 "拖至合法哨塔松开释放  ·  空处松开取消",
                 "冰封 6s", "铁壁 8s",
+                "冰封中  ·  3.0 秒后解冻",
                 "国策 · 拖至己方蓝塔松开，立刻征召精锐增兵",
                 "国策 · 拖进战场松开，己方全军行军大幅加速",
                 "国策 · 拖至己方蓝塔松开，城防光罩减伤并提速产兵",
@@ -927,6 +928,9 @@ namespace Skyrelay.EditorTools
             if (mDragCard.EnemyCardsRemaining != 2)
                 throw new Exception($"Enemy Monarch AI failed to cast card (remaining={mDragCard.EnemyCardsRemaining})");
 
+            // 8d. Verify 0.2.6 Card Boundary, State-Machine Safety, Mission Reset Cleanup & Multi-Mission Balance Stress!
+            VerifyGameplayStressAndBoundaries(game, load, refresh, setDirect, setController, modelField, flags, ref clk);
+
             // 9. Restore desktop layout and verify Optical -> Controller switch hides 3D hand rig, prevents phantom click, and preserves controller gameplay.
             setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.01f });
             setDirect.Invoke(game, new object[] { false, false, emptyL, Quaternion.identity, 0f, clk + 0.30f });
@@ -975,6 +979,184 @@ namespace Skyrelay.EditorTools
             board.localScale = origBoardScale;
             clearTime.Invoke(game, null);
             Debug.Log($"All Giant-Mode tabletop (max reach {maxTowerReach:F2}m), 26-joint 3D hand, zero-beam, direct pinch-drag, empty-air cancel, direct poke, two-hand pinch grab, controller-switch, soldier-mesh, and Chinese glyph checks PASSED.");
+        }
+
+        static void VerifyGameplayStressAndBoundaries(
+            SkyrelayGame game,
+            MethodInfo load,
+            MethodInfo refresh,
+            MethodInfo setDirect,
+            MethodInfo setController,
+            FieldInfo modelField,
+            BindingFlags flags,
+            ref float clk)
+        {
+            var cfg = SkyrelayBalance.Current;
+
+            // (a) Skyfire on 1-unit tower never produces negative units.
+            var mZero = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mZero.Towers[3].Units = 1;
+            mZero.TestSetHands(new[] { CardKind.Skyfire }, new CardKind[0], 99f);
+            if (!mZero.CastCard(1, 0, 3) || mZero.Towers[3].Units != 0)
+                throw new Exception($"Skyfire boundary failed on 1-unit tower (units={mZero.Towers[3].Units})");
+
+            // (b) FrostSeal expires cleanly & restores growth/dispatch; capturing frozen/ironwall tower clears buffs immediately!
+            var mFreeze = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mFreeze.Towers[0].Units = 30;
+            mFreeze.Towers[3].Units = 10;
+            mFreeze.TestSetHands(new[] { CardKind.FrostSeal }, new[] { CardKind.IronWall }, 99f);
+            mFreeze.CastCard(1, 0, 3);
+            mFreeze.CastCard(2, 0, 3);
+            if (mFreeze.Towers[3].FrozenUntil <= mFreeze.Time || mFreeze.Towers[3].IronWallUntil <= mFreeze.Time)
+                throw new Exception("FrostSeal/IronWall setup failed");
+            // Wait past expiry on a clone check first
+            var mExpire = new MatchModel(2, Difficulty.Captain) { State = MatchState.Playing };
+            mExpire.Towers[3].Units = 12;
+            mExpire.TestSetHands(new[] { CardKind.FrostSeal }, new CardKind[0], 99f);
+            mExpire.CastCard(1, 0, 3);
+            mExpire.Tick(cfg.FrostSealDuration + 0.35f);
+            if (mExpire.Towers[3].FrozenUntil > mExpire.Time || !mExpire.CanDispatch(3, 2))
+                throw new Exception("FrostSeal failed to restore dispatch after expiry");
+            int afterUnfreeze = mExpire.Towers[3].Units;
+            mExpire.Tick(2.5f);
+            if (mExpire.Towers[3].Units <= afterUnfreeze)
+                throw new Exception("FrostSeal failed to restore tower growth after expiry");
+            // Capturing frozen+ironwall tower clears both effects!
+            mFreeze.Towers[0].Units = 40;
+            mFreeze.Towers[2].Units = 0;
+            mFreeze.Towers[3].Units = 4;
+            mFreeze.Send(0, 3, 1); // 20 blue units (10 effective under IronWall) capture 4-unit red tower
+            for (int step = 0; step < 80 && mFreeze.Towers[3].Owner != 1; step++) mFreeze.Tick(0.1f);
+            if (mFreeze.Towers[3].Owner != 1)
+                throw new Exception($"Expected player capture of frozen tower (owner={mFreeze.Towers[3].Owner}, units={mFreeze.Towers[3].Units}, flights={mFreeze.Flights.Count})");
+            if (mFreeze.Towers[3].FrozenUntil > 0f || mFreeze.Towers[3].IronWallUntil > 0f)
+                throw new Exception("Capturing frozen/IronWall tower leaked defender status onto new owner");
+
+            // (c) Mid-card-drag tracking loss (>=200ms) and controller switch both safely cancel without consuming card!
+            load.Invoke(game, new object[] { 2 });
+            var mSafe = (MatchModel)modelField.GetValue(game);
+            mSafe.TestSetHands(new[] { CardKind.Skyfire, CardKind.IronWall }, new[] { CardKind.Thunderstorm }, 99f);
+            refresh.Invoke(game, new object[] { 0.02f });
+            InteractiveTarget Card0() => Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(),
+                t => t.Kind == InteractiveKind.Card && t.Index == 0);
+            Vector3 cPos = Card0().transform.position;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0f, clk }); clk += 0.30f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.06f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.04f;
+            // Tracking loss for 0.25s while holding card -> cancels cleanly, still 2 cards!
+            setDirect.Invoke(game, new object[] { true, false, cPos, Quaternion.identity, 0f, clk }); clk += 0.25f;
+            setDirect.Invoke(game, new object[] { true, false, cPos, Quaternion.identity, 0f, clk }); clk += 0.04f;
+            refresh.Invoke(game, new object[] { 0.02f });
+            if (mSafe.PlayerHand.Count != 2) throw new Exception("Tracking loss during card drag wrongly consumed card");
+            // Re-grab card then switch immediately to controller -> cancels cleanly, still 2 cards!
+            cPos = Card0().transform.position;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0f, clk }); clk += 0.30f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.06f;
+            setDirect.Invoke(game, new object[] { true, true, cPos, Quaternion.identity, 0.96f, clk }); clk += 0.04f;
+            setController.Invoke(game, new object[] { true, true, new Vector3(0.2f, 1.4f, 0.4f), Quaternion.identity, false, false, false, clk }); clk += 0.04f;
+            refresh.Invoke(game, new object[] { 0.02f });
+            if (mSafe.PlayerHand.Count != 2) throw new Exception("Controller switch during card drag wrongly consumed card");
+            setController.Invoke(game, new object[] { true, false, Vector3.zero, Quaternion.identity, false, false, false, clk }); clk += 0.30f;
+            // Re-enter optical mode cleanly so subsequent Optical -> Controller switch test starts from active optical hand.
+            setDirect.Invoke(game, new object[] { true, true, cPos + Vector3.up * 0.12f, Quaternion.identity, 0f, clk }); clk += 0.30f;
+
+            // (d) Mission switch/reload cleans 100% of card FX, flip reveals, target/global rings, and tower shake!
+            mSafe.CastCard(2, 0, -1); // Trigger enemy flip reveal
+            refresh.Invoke(game, new object[] { 0.05f });
+            load.Invoke(game, new object[] { 0 });
+            refresh.Invoke(game, new object[] { 0.02f });
+            bool revealActive = (bool)typeof(SkyrelayGame).GetField("enemyRevealActive", flags).GetValue(game);
+            var targetRing = (LineRenderer)typeof(SkyrelayGame).GetField("cardTargetRing", flags).GetValue(game);
+            var globalRing = (LineRenderer)typeof(SkyrelayGame).GetField("cardGlobalRing", flags).GetValue(game);
+            if (revealActive || (targetRing != null && targetRing.gameObject.activeSelf) || (globalRing != null && globalRing.gameObject.activeSelf))
+                throw new Exception("LoadMission failed to clear residual card reveal or rings");
+
+            // (e) Multi-mission / multi-difficulty full-match stress & balance simulation!
+            int[] testMissions = { 0, 1, 2, 6, 11, 15, 19, 22 };
+            Difficulty[] testDiffs = { Difficulty.Scout, Difficulty.Captain, Difficulty.Admiral };
+            int totalMatches = 0, wins = 0, losses = 0, stalemates = 0;
+            float maxDuration = 0f;
+            string summary = "";
+
+            foreach (int lv in testMissions)
+            {
+                foreach (Difficulty diff in testDiffs)
+                {
+                    var m = new MatchModel(lv, diff, tactical: true);
+                    float nextAction = 0.25f;
+                    float nextCard = 4.0f;
+                    const float step = 0.25f;
+                    const float maxTime = 150f;
+                    while (m.Time < maxTime && (m.State == MatchState.Ready || m.State == MatchState.Playing))
+                    {
+                        if (m.Time >= nextAction || m.State == MatchState.Ready)
+                        {
+                            // Smart player bot: reinforce threatened owned towers or rally against best target.
+                            int bestTarget = -1, bestMask = 0;
+                            float bestScore = float.NegativeInfinity;
+                            for (int ti = 0; ti < m.Towers.Count; ti++)
+                            {
+                                var t = m.Towers[ti];
+                                var front = m.ReadFront(ti);
+                                bool own = t.Owner == 1;
+                                bool reliefSite = m.Goal.Type == Objective.Relief && ti == m.Goal.Site;
+                                if (own && front.Incoming == 0 && t.SiegeUntil <= 0f && !reliefSite) continue;
+                                int mask = 0, cnt = 0;
+                                for (int fi = 0; fi < m.Towers.Count; fi++)
+                                {
+                                    if (fi == ti || !m.CanDispatch(fi, 1) || m.Path(fi, ti).blocked) continue;
+                                    if (m.Towers[fi].Units < (m.State == MatchState.Ready ? 2 : 6)) continue;
+                                    mask |= 1 << fi;
+                                    if (++cnt >= 3) break;
+                                }
+                                if (mask == 0) continue;
+                                var plan = m.PreviewGroup(mask, ti, 1, front.Deadline);
+                                if (plan.Routes == 0 || plan.Arriving <= 0) continue;
+                                float score = own
+                                    ? 110f + front.Incoming * 4f - plan.Duration * 4f
+                                    : (plan.Power - t.Units) * 3.5f + (ti == m.Goal.Site ? 28f : 0f) + (t.Owner == 0 ? 10f : 6f) - plan.Duration * 2.2f;
+                                if (score > bestScore) { bestScore = score; bestTarget = ti; bestMask = mask; }
+                            }
+                            if (bestTarget >= 0 && (bestScore > -6f || m.State == MatchState.Ready))
+                                m.SendGroup(bestMask, bestTarget, 1);
+                            nextAction = m.Time + 1.35f;
+                        }
+                        if (m.State == MatchState.Playing && m.Time >= nextCard && m.PlayerHand.Count > 0)
+                        {
+                            CardKind k = m.PlayerHand[0];
+                            int tgt = -1;
+                            if (k == CardKind.Conscript || k == CardKind.IronWall)
+                                tgt = m.Towers.FindIndex(t => t.Owner == 1);
+                            else if (k == CardKind.Skyfire || k == CardKind.FrostSeal)
+                                tgt = m.Towers.FindIndex(t => t.Owner > 1);
+                            if (m.CastCard(1, 0, tgt))
+                            {
+                                nextCard = m.Time + 9.0f;
+                            }
+                        }
+                        m.Tick(step);
+                        foreach (var tw in m.Towers)
+                            if (tw.Units < 0) throw new Exception($"Negative units on M{lv} {diff} T{tw.Index}");
+                        foreach (var fl in m.Flights)
+                            if (fl.Units <= 0 || float.IsNaN(fl.Progress)) throw new Exception($"Corrupt flight on M{lv} {diff}");
+                    }
+                    totalMatches++;
+                    if (m.Time > maxDuration) maxDuration = m.Time;
+                    if (m.State == MatchState.Won) wins++;
+                    else if (m.State == MatchState.Lost)
+                    {
+                        losses++;
+                        if (m.Time < 4.0f) throw new Exception($"Instant blowout loss ({m.Time:F1}s) on M{lv} {diff}");
+                    }
+                    else stalemates++;
+                    if (lv == 1 && m.State != MatchState.Won)
+                        throw new Exception($"Tutorial Mission 1 failed on {diff} (state={m.State}, t={m.Time:F1}s)");
+                    summary += $"M{lv}/{diff}:{m.State}({m.Time:F0}s) ";
+                }
+            }
+            Debug.Log($"Gameplay stress ({totalMatches} matches): wins={wins}, losses={losses}, stalemates={stalemates}, maxDur={maxDuration:F1}s | {summary}");
+            if (stalemates > 0)
+                throw new Exception($"Gameplay stress detected {stalemates} stalemate(s) >150s: {summary}");
         }
 
         static void Invoke(object target, string method)

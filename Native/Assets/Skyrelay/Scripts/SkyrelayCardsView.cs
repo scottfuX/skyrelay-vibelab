@@ -341,8 +341,8 @@ namespace Skyrelay
                 if (held)
                 {
                     Vector3 dragWorld = dragHand.Optical
-                        ? dragHand.PinchWorldPosition + (eye ? (eye.transform.up * 0.052f - eye.transform.right * 0.026f) : Vector3.up * 0.052f)
-                        : dragHand.HitPoint;
+                        ? dragHand.PinchWorldPosition + (eye ? (eye.transform.up * 0.068f - eye.transform.right * 0.058f - eye.transform.forward * 0.055f) : Vector3.up * 0.068f)
+                        : dragHand.HitPoint + (eye ? (eye.transform.up * 0.055f - eye.transform.forward * 0.055f) : Vector3.up * 0.055f);
                     targetLocal = playerCardsRoot.InverseTransformPoint(dragWorld);
                 }
                 else
@@ -419,13 +419,13 @@ namespace Skyrelay
                     enemyRevealView.Root.SetActive(true);
                     BindCardFace(enemyRevealView, enemyRevealKind);
                     Vector3 startLocal = enemyCardsRoot.localPosition;
-                    Vector3 midLocal = new Vector3(0f, 2.05f, 1.85f);
+                    Vector3 midLocal = new Vector3(0f, 3.05f, 3.35f);
                     Vector3 pos = t < 0.72f
                         ? Vector3.Lerp(startLocal, midLocal, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, t / 0.30f)))
                         : Vector3.Lerp(midLocal, enemyRevealEndLocal, Mathf.SmoothStep(0f, 1f, (t - 0.72f) / 0.28f));
                     enemyRevealView.Root.transform.localPosition = pos;
                     float flipAngle = t < 0.28f ? Mathf.Lerp(180f, 0f, t / 0.28f) : 0f;
-                    float scale = t < 0.72f ? 1.24f : Mathf.Lerp(1.24f, 0.35f, (t - 0.72f) / 0.28f);
+                    float scale = t < 0.72f ? 1.15f : Mathf.Lerp(1.15f, 0.35f, (t - 0.72f) / 0.28f);
                     enemyRevealView.Root.transform.localScale = Vector3.one * scale;
                     if (eye != null) enemyRevealView.Visual.rotation = eye.transform.rotation * Quaternion.Euler(0f, flipAngle, 0f);
                     enemyRevealView.FrameRenderer.sharedMaterial = cardEnemyTrimMat;
@@ -511,6 +511,21 @@ namespace Skyrelay
             hand.CardTargetTower = -1;
             hand.CardGlobalArmed = false;
             if (playSound) battleAudio?.PlayCardPick(true);
+        }
+
+        void ResetCardViewsForMission()
+        {
+            enemyRevealActive = false;
+            if (enemyRevealView != null) enemyRevealView.Root.SetActive(false);
+            if (cardTargetRing != null) cardTargetRing.gameObject.SetActive(false);
+            if (cardGlobalRing != null) cardGlobalRing.gameObject.SetActive(false);
+            towerShakeUntil = -10f;
+            if (towerRoot != null) towerRoot.localPosition = Vector3.zero;
+            for (int i = 0; i < MaxCardViews; i++)
+                if (playerCardViews[i] != null) playerCardViews[i].PoseInitialized = false;
+            CancelHeldCard(leftHand, false);
+            CancelHeldCard(rightHand, false);
+            CancelHeldCard(mouseHand, false);
         }
 
         void DisposeCardViews()

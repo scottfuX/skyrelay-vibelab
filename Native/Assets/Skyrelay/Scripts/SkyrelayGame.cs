@@ -520,13 +520,7 @@ namespace Skyrelay
             match.AirClash += OnAirClash;
             match.CardCast += OnCardCast;
             match.LightningStrike += OnLightningStrike;
-            enemyRevealActive = false;
-            if (enemyRevealView != null) enemyRevealView.Root.SetActive(false);
-            towerShakeUntil = -10f;
-            if (towerRoot != null) towerRoot.localPosition = Vector3.zero;
-            CancelHeldCard(leftHand, false);
-            CancelHeldCard(rightHand, false);
-            CancelHeldCard(mouseHand, false);
+            ResetCardViewsForMission();
             fronts = new Front[match.Towers.Count];
             routes = new DispatchPreview[match.Towers.Count];
             voyage.Region(match.Map.region,mission==0);
@@ -620,14 +614,17 @@ namespace Skyrelay
                 xrBoardCentered = true;
                 PlaceGiantTabletop(eye.transform.position, eye.transform.eulerAngles.y);
             }
-            float dt = Time.deltaTime;
-            UpdateHands();
+            float dt = (autoDemoEnabled && demoCaptureFrames && !demoCaptureDone)
+                ? (1f / DemoCaptureFps)
+                : Time.deltaTime;
+            if (!autoDemoEnabled) UpdateHands();
             if (!paused && !menuOpen && !grabbing && match != null)
             {
                 StepAutoDemo(dt);
                 match.Tick(dt);
             }
             RefreshVisuals(dt);
+            if (autoDemoEnabled) CaptureDemoFrameIfActive();
         }
 
         void UpdateHands()
@@ -1273,6 +1270,7 @@ namespace Skyrelay
                 hand.PressSource = -1;
                 hand.PressConsumed = true;
                 hand.PokeTarget = null;
+                CancelHeldCard(hand, false);
                 hand.Rig?.SetVisible(false);
                 hand.SwitchGuardUntil = timeSeconds + ModeSwitchGuardSeconds;
                 if (activeHand == hand) ClearSelection();
@@ -1489,7 +1487,9 @@ namespace Skyrelay
                 Pulse(hand, 0.15f);
             }
             else if (tower.Owner == MatchModel.PlayerSide)
-                Reject(hand, tower.Dispatches == 0 ? $"整备中  ·  {tower.Recharge:F1} 秒后可派兵" : "兵力不足  ·  至少需要 2 人");
+                Reject(hand, tower.FrozenUntil > match.Time
+                    ? $"冰封中  ·  {tower.FrozenUntil - match.Time:F1} 秒后解冻"
+                    : tower.Dispatches == 0 ? $"整备中  ·  {tower.Recharge:F1} 秒后可派兵" : "兵力不足  ·  至少需要 2 人");
             else Reject(hand, "先选择蓝方据点");
         }
 
@@ -2057,6 +2057,7 @@ namespace Skyrelay
 
         void OnDestroy()
         {
+            DisposeDemoCapture();
             deck?.Dispose();
             battleAudio?.Dispose();
             DisposeCardViews();
