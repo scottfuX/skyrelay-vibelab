@@ -4,12 +4,11 @@ apply from: '../shared/common.gradle'
 
 dependencies {
     implementation fileTree(dir: 'libs', include: ['*.jar'])
-    implementation(name: 'PxrPlatform', ext:'aar')
     implementation(name: 'tobservicelib-release', ext:'aar')
+    implementation(name: 'platformloader', ext:'aar')
     implementation(name: 'LoaderForUnitySDK', ext:'aar')
     implementation(name: 'tob_api-release', ext:'aar')
     implementation(name: 'capturelib-release', ext:'aar')
-    implementation(name: 'platformloader', ext:'aar')
     implementation(name: 'CameraRenderingPlugin', ext:'aar')
     implementation project(':unityLibrary:xrmanifest.androidlib')
     implementation project(':unityLibrary:com.unity3d.accessibility.androidlib')
