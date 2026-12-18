@@ -334,8 +334,9 @@ namespace Skyrelay
 
                 float x = (i - (count - 1) * 0.5f) * spacing;
                 bool hovered = dragHand == null && IsHovering(view.Root);
+                bool guided = dragHand == null && guideCard == kind;
                 bool held = dragHand != null && dragHand.HeldCardSlot == i;
-                view.RestLocalPos = new Vector3(x, hovered ? 0.26f : 0f, hovered ? 0.24f : 0f);
+                view.RestLocalPos = new Vector3(x, hovered && !giantTabletop ? 0.26f : 0f, hovered && !giantTabletop ? 0.24f : 0f);
 
                 Vector3 targetLocal;
                 if (held)
@@ -361,13 +362,13 @@ namespace Skyrelay
                     view.CurrentLocalPos = Vector3.Lerp(view.CurrentLocalPos, targetLocal, lerpT);
                 }
                 view.Root.transform.localPosition = view.CurrentLocalPos;
-                float scale = held ? 0.90f : hovered ? 1.12f : 1.0f;
+                float scale = held ? 0.90f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
                 if (giantTabletop && !held && boardRoot != null)
                     view.Visual.rotation = boardRoot.rotation * Quaternion.Euler(36f, 0f, 0f);
                 else if (DemoCamera != null)
                     view.Visual.rotation = DemoCamera.transform.rotation;
-                view.FrameRenderer.sharedMaterial = (hovered || held) ? cardGoldBrightMat : cardGoldMat;
+                view.FrameRenderer.sharedMaterial = (hovered || guided || held) ? cardGoldBrightMat : cardGoldMat;
             }
 
             // Card Target Lock Ring & Global Omen Halo.
@@ -458,7 +459,16 @@ namespace Skyrelay
 
             if (ev.Side == MatchModel.PlayerSide)
             {
-                notice = $"施放 {spec.BannerName}  ·  剩余手牌 {ev.RemainingCards} 张";
+                var cfg = SkyrelayBalance.Current;
+                notice = ev.Card switch
+                {
+                    CardKind.Conscript => $"征兵 +{ev.PrimaryValue} 人 · 可立即派出一半",
+                    CardKind.Skyfire => $"天火 -{ev.PrimaryValue} 守军 · 趁机攻城",
+                    CardKind.FrostSeal => $"冰封 {ev.PrimaryValue} 秒 · 停产停派",
+                    CardKind.ForcedMarch => $"急行 x{cfg.ForcedMarchSpeedMultiplier:0.##} · {cfg.ForcedMarchDuration:0.#} 秒内出兵",
+                    CardKind.IronWall => $"铁壁减伤 {ev.PrimaryValue}% · 持续 {cfg.IronWallDuration:0.#} 秒",
+                    _ => $"雷暴减速 {ev.PrimaryValue}% · 每击减 {cfg.ThunderstormFlightTickDamage} 人"
+                };
                 noticeUntil = clock + 2.4f;
                 Pulse(activeHand ?? rightHand, 0.36f);
             }

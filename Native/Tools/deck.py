@@ -44,7 +44,7 @@ def letters(stream, cache):
     (OUT / "DeckLicences.txt").write_text("Noto Sans SC\n" + sc + "\nNunito\n" + nunito)
     strings = "".join(f.read_text() for f in (ROOT / "Scripts").glob("*.cs"))
     strings += "".join(m["title"] for m in json.loads((OUT / "Voyage.json").read_text())["maps"])
-    chars = sorted(set(re.findall(r"[\u3000-\u9fff\uff00-\uffef]", strings) + list(" 0123456789.,:/-+·?AXShiftxs")))
+    chars = sorted(set(re.findall(r"[\u3000-\u9fff\uff00-\uffef]", strings) + list(" 0123456789.,:/-+·?AXShiftxs%")))
     columns = 18
     rows = math.ceil(len(chars) / columns)
     pixels = Image.new("L", (columns*cell, rows*cell))

@@ -11,6 +11,22 @@ namespace Skyrelay
     [Serializable]
     public sealed class SkyrelayBalance
     {
+        // Independent of the simulation clock, charge timers and card durations.
+        public float ProductionRate = .68f;
+        public float MarchSpeed = .65f;
+        public float ReliefSpeed = .90f;
+        public float SiegeWindow = 3.1f;
+        public float NeutralWindow = 1.8f;
+
+        public int MidReserves = 6;
+        public int LateReserves = 7;
+        public float CounterWeight = 6f;
+
+        public int GuardBlock = 3;
+        public int FactoryUnitsPerBonus = 4;
+        public float BeaconProduction = 1.80f;
+        public float RivalProductionBase = 0.80f;
+
         // --- 每局发牌数量 ---
         public int PlayerCardsPerMatch = 3;         // 玩家每局抽取的不重复手牌数（用完不补）
         public int EnemyCardsPerMatch = 3;          // 敌王每局抽取的不重复手牌数（教学第 1 关黎明堡自动为 0）
@@ -20,7 +36,7 @@ namespace Skyrelay
         public int ConscriptOverflowCap = 12;       // 【征兵】允许超过塔兵力上限的额外溢出额度
 
         public float ForcedMarchDuration = 6.0f;    // 【急行】全局行军加速持续秒数
-        public float ForcedMarchSpeedMultiplier = 1.70f; // 【急行】己方行军速度倍率（+70%）
+        public float ForcedMarchSpeedMultiplier = 2.00f; // 【急行】己方行军速度倍率（+100%）
 
         public float IronWallDuration = 8.0f;       // 【铁壁】目标己方塔城防光罩持续秒数
         public float IronWallDamageReduction = 0.50f;    // 【铁壁】承受敌军攻城伤害减免比例（50%）
@@ -38,16 +54,16 @@ namespace Skyrelay
         public float ThunderstormDuration = 6.0f;   // 【雷暴】全局天象持续秒数
         public float ThunderstormEnemySpeedMultiplier = 0.50f;    // 【雷暴】敌方空中行军速度倍率（-50%）
         public float ThunderstormFriendlySpeedMultiplier = 1.15f; // 【雷暴】施法方顺风微提速倍率（+15%）
-        public float ThunderstormTickInterval = 1.50f;            // 【雷暴】雷击劈落间隔秒数
+        public float ThunderstormTickInterval = 1.25f;            // 【雷暴】雷击劈落间隔秒数
         public int ThunderstormFlightTickDamage = 1;              // 【雷暴】每次雷击对敌方空中部队的减员
 
         // --- 敌王 AI 出牌节奏与门槛（按难度梯度） ---
         public float EnemyCardInitialDelayScout = 22.0f;    // 休闲档：开局最小等待秒数
-        public float EnemyCardInitialDelayCaptain = 18.5f;  // 标准档：开局最小等待秒数（兼顾开局节奏与既有战术关卡平衡）
+        public float EnemyCardInitialDelayCaptain = 14f;  // 标准档：开局最小等待秒数（兼顾开局节奏与既有战术关卡平衡）
         public float EnemyCardInitialDelayAdmiral = 12.0f;  // 激战档：开局最小等待秒数
 
         public float EnemyCardCooldownScout = 18.0f;        // 休闲档：两张牌之间的最小冷却秒数
-        public float EnemyCardCooldownCaptain = 12.5f;      // 标准档：两张牌之间的最小冷却秒数
+        public float EnemyCardCooldownCaptain = 11.0f;      // 标准档：两张牌之间的最小冷却秒数
         public float EnemyCardCooldownAdmiral = 10.0f;      // 激战档：两张牌之间的最小冷却秒数
 
         public float EnemyCardScoreThresholdScout = 14.0f;   // 休闲档：敌王出牌最低战术得分门槛（较克制）

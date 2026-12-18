@@ -28,7 +28,7 @@ namespace Skyrelay.EditorTools
             Require(forecast.Routes == 2 && forecast.Sent == 14 && forecast.Arriving == 7 && forecast.Power == 8,
                 "Joint forecast charged the same wall twice or pooled the workshop bonus");
             Require(joint.SendGroup(team, 5, 1) == 2 && joint.Orders == 2 && joint.Time == 0, "Joint launch was not simultaneous");
-            joint.Tick(3.1f);
+            joint.Tick(forecast.Duration + .05f);
             Require(joint.ReadFront(5).Attack == forecast.Power && joint.Durability[1] == 0, "Joint arrival diverged from forecast");
             var split = new MatchModel(9);
             Require(split.PreviewGroup(3, 5, 1).Blocked == 1 && split.SendGroup(3, 5, 1) == 1 &&
@@ -38,18 +38,19 @@ namespace Skyrelay.EditorTools
             {
                 var harbor = new MatchModel(0);
                 harbor.Send(0, 5, 1);
-                harbor.Tick(4.2f);
+                harbor.Tick(5.8f);
                 var port = harbor.Towers[5];
                 Require(port.Owner == 0 && harbor.ReadFront(5).EnemyWave > 0, "No advance warning at Windport");
-                harbor.Tick(1.4f);
-                Require(port.Owner == 1 && port.Dispatches == 0 && harbor.ReadFront(5).Attack > port.Units, "No counterattack");
-                harbor.Tick(.55f);
+                harbor.Tick(1f);
+                Require(port.Owner == 1 && port.Dispatches == 0 && harbor.ReadFront(5).EnemyWave > port.Units, "No counterattack");
+                harbor.Tick(.35f);
                 Require(harbor.Preview(0, 5, out var reinforcements) && reinforcements.Duration < harbor.ReadFront(5).Deadline,
                     "No time to react to the siege");
                 if (rescue) Require(harbor.Send(0, 5, 1), "Rescue order rejected");
                 harbor.Tick(.9f);
                 Require(reinforcements.Duration > harbor.ReadFront(5).Deadline, "Late order shown as timely");
-                harbor.Tick(2.65f);
+                Require(harbor.ReadFront(5).Attack > port.Units, "No siege after counterattack");
+                harbor.Tick(3f);
                 Require(port.Owner == (rescue ? 1 : 2) && port.Dispatches == 0, "Unexpected flag or free order after capture");
                 harbor.Tick(.8f);
                 Require(port.Dispatches == (rescue ? 1 : 0), "Capture did not start a fresh five-second recharge");
@@ -63,7 +64,7 @@ namespace Skyrelay.EditorTools
                 "The forecast charged the wall twice or changed its durability");
             wall.Send(2, 1, 1);
             Require(!wall.Send(2, 1, 1), "Third consecutive order accepted");
-            wall.Tick(2.8f);
+            wall.Tick(wave.Duration + .05f);
             Require(wall.ReadFront(1).Attack == 11 && wall.Durability[2] == 0, "Wave forecast disagrees with contact");
 
             var defence = new MatchModel(2);
@@ -89,11 +90,11 @@ namespace Skyrelay.EditorTools
             last.Towers[0].Units = 40;
             last.Towers[3].Units = 4;
             last.Send(0, 3, 1);
-            last.Tick(5.9f);
+            last.Tick(6.4f);
             last.Send(3, 1, 2);
             last.Tick(1);
             Require(last.Towers[3].Owner == 1 && last.State == MatchState.Playing, "Ignored the last enemy flight");
-            last.Tick(4);
+            last.Tick(6);
             Require(last.State == MatchState.Won && last.Towers[2].Owner == 0, "Required neutral cleanup after conquest");
             Debug.Log("Tactical checks passed: warning, relief, recharge, wall, defence, supply and conquest");
         }
@@ -134,7 +135,7 @@ namespace Skyrelay.EditorTools
             var relief = new MatchModel(15);
             relief.Send(0, 2, 1);
             Require(relief.Goal.Delivered == 0 && relief.Towers[6].Units == 18, "Opening supply counted before arrival");
-            relief.Tick(3);
+            relief.Tick(3.9f);
             Require(relief.Goal.Delivered == 10 && relief.Towers[2].SiegeUntil > 0, "Opening siege or relief count wrong");
             relief.Time = 44.9f;
             relief.Tick(.2f);

@@ -10,6 +10,39 @@ namespace Skyrelay
         readonly int[] diversion = { -1, -1, -1, -1, -1 };
         readonly int[] donor = { -1, -1, -1, -1, -1 };
 
+        bool CampaignTactics(int side) => side != PlayerSide && DifficultyLevel != Difficulty.Scout &&
+            Mission >= 8 && Mission != 15;
+        bool Counterattack(int side) => CampaignTactics(side) && Mission >= 16;
+
+        // Work on live copies only. Rear outposts open a reinforcement
+        // route. Coalitions share command but still pay for every order.
+        void PrepareRivals()
+        {
+            var cfg = SkyrelayBalance.Current;
+            int reserve = Mission switch
+            {
+                5 => 3,
+                6 or 10 or 18 or 20 => 2,
+                7 or 19 => -2,
+                8 => 1,
+                9 or 11 => cfg.MidReserves,
+                12 => -1,
+                13 => 5,
+                16 => cfg.LateReserves,
+                17 => 4,
+                _ => 0
+            };
+            if (Mission == 14) Towers[2].Owner = 2;
+            if (Mission == 17) Towers[4].Owner = 2;
+            foreach (var t in Towers)
+            {
+                if (t.Owner <= PlayerSide) continue;
+                if (Mission is 16 or 20 or 21) t.Owner = 2;
+                if (t.Owner == 2 || Mission is 7 or 19)
+                    t.Units = Mathf.Clamp(t.Units + reserve, 1, t.MaxUnits);
+            }
+        }
+
         void ReadEconomy()
         {
             Array.Clear(production, 0, production.Length);
@@ -49,9 +82,9 @@ namespace Skyrelay
         // reinforcements. If no one took the bait, keep the normal ranking.
         void ObserveRelief(FlightState wave)
         {
-            if (DifficultyLevel != Difficulty.Admiral || Towers[wave.To].Owner != wave.Side) return;
+            if (Towers[wave.To].Owner != wave.Side) return;
             for (int side = 2; side < diversion.Length; side++)
-                if (side != wave.Side && wave.To == diversion[side]) donor[side] = wave.From;
+                if ((DifficultyLevel == Difficulty.Admiral || Counterattack(side)) && side != wave.Side && wave.To == diversion[side]) donor[side] = wave.From;
         }
 
         float Priority(TowerState target, int side, DispatchPreview order)
@@ -74,6 +107,14 @@ namespace Skyrelay
                 else if (justEmptied && target.Units <= 10)
                     bonus += DifficultyLevel == Difficulty.Admiral ? 5f : 3.5f;
             }
+            if (CampaignTactics(side))
+            {
+                if (target.Kind == TowerKind.Beacon) bonus += 4;
+                if (target.Kind == TowerKind.Factory) bonus += 2;
+                if (target.Owner == PlayerSide && Counterattack(side) &&
+                    (target.Dispatches == 0 || target.Index == donor[side] || target.Index == Goal.Site))
+                    bonus += SkyrelayBalance.Current.CounterWeight;
+            }
             if (DifficultyLevel != Difficulty.Admiral) return bonus;
             if (order.Arriving == 0) return bonus - 8;
             if (target.Kind == TowerKind.Beacon) bonus += 7;
@@ -91,7 +132,8 @@ namespace Skyrelay
 
         void Coordinate(int side, ref float best, ref int sources, ref int destination)
         {
-            int limit = Goal.Type == Objective.Hold ? 4 : DifficultyLevel == Difficulty.Admiral ? 3 : 2;
+            bool triple = DifficultyLevel == Difficulty.Admiral || Counterattack(side);
+            int limit = Goal.Type == Objective.Hold ? 4 : triple ? 3 : 2;
             foreach (var target in Towers)
             {
                 int to = target.Index;
@@ -117,7 +159,7 @@ namespace Skyrelay
                     }
                     if (next < 0) break;
                     force |= 1 << next;
-                    earliest = Mathf.Min(earliest, TravelTime(next, to));
+                    earliest = Mathf.Min(earliest, FlightSeconds(side, TravelTime(next, to)));
                     var order = PreviewGroup(force, to, side);
                     float window = target.Owner == 0 ? NeutralSeconds : SiegeSeconds;
                     if (order.Duration > earliest + window) break;
@@ -125,7 +167,10 @@ namespace Skyrelay
                     if (target.Owner != 0)
                     {
                         float until = Mathf.Min(front.Deadline, earliest + window);
-                        int growth = Mathf.FloorToInt(until * (target.Kind == TowerKind.Beacon ? 2 : 1));
+                        // The player-side benchmark retains its original growth heuristic.
+                        float rate = target.Kind == TowerKind.Beacon ? SkyrelayBalance.Current.BeaconProduction : 1f;
+                        if (side != PlayerSide) rate *= SkyrelayBalance.Current.ProductionRate;
+                        int growth = Mathf.FloorToInt(until * rate);
                         defenders += Mathf.Clamp(target.MaxUnits - target.Units, 0, growth);
                     }
                     int margin = order.Power + front.OwnAttack - defenders;
@@ -164,7 +209,7 @@ namespace Skyrelay
                     var front = aiFronts[b.Index];
                     if (b.Index == destination || b.Owner == side || front.Friendly > 0 || front.OwnAttack > 0) continue;
                     if (!Preview(a.Index, b.Index, out var wave)) continue;
-                    int growth = b.Owner == 0 ? 0 : Mathf.CeilToInt(wave.Duration + SiegeSeconds);
+                    int growth = b.Owner == 0 ? 0 : Mathf.CeilToInt((wave.Duration + SiegeSeconds) * SkyrelayBalance.Current.ProductionRate);
                     if (wave.Power <= b.Units + front.Support) continue;
                     if (wave.Power <= b.Units + growth && (a.Dispatches < 2 || a.Units < 18)) continue;
                     float value = wave.Power - b.Units - wave.Duration + (b.Owner == 0 ? 1 : 5);

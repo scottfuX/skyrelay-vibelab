@@ -83,9 +83,9 @@ namespace Skyrelay
         public const int PlayerSide = 1;
         public const int DispatchLimit = 2;
         public const float DispatchSeconds = 5f;
-        public const float SiegeSeconds = 4f;
+        public static float SiegeSeconds => Mathf.Max(.1f, SkyrelayBalance.Current.SiegeWindow);
         public const float InspireSeconds = 4f;
-        public const float NeutralSeconds = 2.4f;
+        public static float NeutralSeconds => Mathf.Max(.1f, SkyrelayBalance.Current.NeutralWindow);
         public const float ClashSeconds = 0.9f;
         public const float ContactDistance = 0.65f;
 
@@ -121,7 +121,9 @@ namespace Skyrelay
         bool forecastDirty = true;
         public Chart.Route Path(int from,int to) => Map.routes[from*Towers.Count+to];
 
-        public MatchModel(int mission, Difficulty difficulty = Difficulty.Captain, bool tactical = true)
+        public MatchModel(int mission, Difficulty difficulty = Difficulty.Captain, bool tactical = true) : this(mission, difficulty, tactical, 0) { }
+
+        internal MatchModel(int mission, Difficulty difficulty, bool tactical, int lesson)
         {
             Mission = mission;
             DifficultyLevel = difficulty;
@@ -131,8 +133,7 @@ namespace Skyrelay
             forecastHp = new int[Durability.Length];
             aiFronts = new Front[Map.towers.Length];
             weakest = new int[Map.towers.Length];
-            Conquest = Map.towers.Any(t => t.owner > PlayerSide);
-            aiTime = mission == 0 ? 3.8f : mission == 3 ? 1f : 6f;
+            aiTime = mission == 0 ? 5.4f : mission == 3 ? 1f : 6f;
             float[] radii = {1.47f,1.1f,1.1f,1.23f,1.1f,1.52f,1.47f};
             foreach(var site in Map.towers)
             {
@@ -148,8 +149,17 @@ namespace Skyrelay
                     Units=site.units,MaxUnits=site.max,Tier=site.tier,Dispatches=DispatchLimit
                 });
             }
+            if (lesson != 0) SetPracticeSites(lesson);
+            else PrepareRivals();
+            Conquest = Towers.Exists(t => t.Owner > PlayerSide);
             Goal = new BattleGoal(this, tactical);
-            InitializeHands();
+            if (lesson == 0) InitializeHands();
+            else if (lesson == 3)
+            {
+                PlayerHand.AddRange(new[] { CardKind.Conscript, CardKind.Skyfire, CardKind.ForcedMarch });
+                EnemyHand.AddRange(new[] { CardKind.Conscript, CardKind.ForcedMarch, CardKind.Thunderstorm });
+                enemyCardTime = SkyrelayBalance.Current.InitialDelay(DifficultyLevel);
+            }
         }
 
         public static int Rank(TowerState tower)
@@ -181,8 +191,8 @@ namespace Skyrelay
 
         int Strength(TowerState defender, int units, bool factory)
         {
-            int bonus = factory ? units / 5 : 0;
-            int shield = defender.Kind == TowerKind.Guard && defender.Units > 0 ? 2 : 0;
+            int bonus = factory ? units / Math.Max(1, SkyrelayBalance.Current.FactoryUnitsPerBonus) : 0;
+            int shield = defender.Kind == TowerKind.Guard && defender.Units > 0 ? SkyrelayBalance.Current.GuardBlock : 0;
             int raw = Math.Max(0, units + bonus - shield);
             if (raw > 0 && defender.IronWallUntil > Time)
             {
@@ -195,13 +205,17 @@ namespace Skyrelay
         float TravelTime(int from, int to)
         {
             float length = Distance(Towers[from], Towers[to]);
-            return Mission == 0 ? length / 3f : 0.55f + length / 7.5f;
+            float duration = Mission == 0 ? length / 3f : 0.55f + length / 7.5f;
+            var cfg = SkyrelayBalance.Current;
+            // Lock the route speed on dispatch, even if the flag changes mid-flight.
+            bool aid = Towers[from].Owner == Towers[to].Owner;
+            return duration / Mathf.Max(.1f, aid ? cfg.ReliefSpeed : cfg.MarchSpeed);
         }
 
         float Remaining(FlightState flight, float progress = 1f)
         {
             float delay = flight.Clash == null ? 0 : Mathf.Max(0, flight.Clash.Until - Time);
-            return delay + (progress - flight.Progress) * flight.Duration;
+            return delay + FlightSeconds(flight.Side, (progress - flight.Progress) * flight.Duration, delay);
         }
 
         // Replay contacts in time order on scratch data. A wall hit by the first
@@ -230,8 +244,7 @@ namespace Skyrelay
                 if ((sources & 1) == 0) continue;
                 int wave = forecastUnits.Count;
                 forecastUnits.Add(Towers[from].Units / 2);
-                float duration = TravelTime(from, to);
-                foreach (var hit in Path(from, to).hits) contacts.Add((duration * hit.at, wave, hit.index));
+                foreach (var hit in Path(from, to).hits) contacts.Add((FlightSeconds(Towers[from].Owner, TravelTime(from, to) * hit.at), wave, hit.index));
             }
             contacts.Sort();
             foreach (var hit in contacts)
@@ -286,7 +299,7 @@ namespace Skyrelay
                 if ((valid & (1 << i)) == 0) continue;
                 int sent = Towers[i].Units / 2;
                 int arriving = hazards ? forecastUnits[Flights.Count + result.Routes] : sent;
-                float duration = TravelTime(i, to);
+                float duration = FlightSeconds(side, TravelTime(i, to));
                 int power = Towers[to].Owner == side ? arriving : Strength(Towers[to], arriving, Towers[i].Kind == TowerKind.Factory);
                 if (routes != null)
                     routes[i] = new DispatchPreview { Sent = sent, Arriving = arriving, Power = power, Duration = duration };
@@ -416,8 +429,8 @@ namespace Skyrelay
                     bool inspired = tower.Owner == PlayerSide && tower.InspireUntil > Time && tower.SiegeUntil <= 0f;
                     float inspireBoost = inspired ? 1.35f : 1f;
                     float ironWallBoost = tower.IronWallUntil > Time ? SkyrelayBalance.Current.IronWallGrowthMultiplier : 1f;
-                    float speed = (Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : 0.66f + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1))) * inspireBoost * ironWallBoost;
-                    tower.Growth += dt * (tower.Kind == TowerKind.Beacon ? 2f : 1f) * speed;
+                    float speed = (Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : SkyrelayBalance.Current.RivalProductionBase + 0.09f * tower.Tier) * (1f + 0.1f * (before - 1))) * inspireBoost * ironWallBoost;
+                    tower.Growth += dt * (tower.Kind == TowerKind.Beacon ? SkyrelayBalance.Current.BeaconProduction : 1f) * speed * Mathf.Max(.1f, SkyrelayBalance.Current.ProductionRate);
                     int produced = Mathf.FloorToInt(tower.Growth + 0.000001f);
                     tower.Growth = Math.Max(0f, tower.Growth - produced);
                     if (tower.Units < tower.MaxUnits) tower.Units = Math.Min(tower.MaxUnits, tower.Units + produced);
@@ -607,7 +620,10 @@ namespace Skyrelay
             var front = aiFronts[to];
             if (preview.Arriving == 0 || preview.Duration > front.Deadline) return float.NegativeInfinity;
             if (front.Attack + front.Incoming > b.Units + front.Support)
-                return 30 + preview.Arriving - preview.Duration;
+            {
+                bool key = CampaignTactics(a.Owner) && (to == Goal.Site || b.Kind != TowerKind.Tower);
+                return (key ? 40 : 30) + preview.Arriving - preview.Duration;
+            }
             if (DifficultyLevel == Difficulty.Scout || a.Units < 14 || weakest[to] == int.MaxValue || b.Units >= b.MaxUnits * 1.5f)
                 return float.NegativeInfinity;
             if (weakest[from] == int.MaxValue) return 4 + preview.Arriving - preview.Duration;
@@ -713,7 +729,7 @@ namespace Skyrelay
                 if (!full) return;
             }
             SendGroup(sources, bestTo, side);
-            if (DifficultyLevel == Difficulty.Admiral) CoverFlank(side, sources, bestTo);
+            if (DifficultyLevel == Difficulty.Admiral || Counterattack(side)) CoverFlank(side, sources, bestTo);
         }
     }
 }

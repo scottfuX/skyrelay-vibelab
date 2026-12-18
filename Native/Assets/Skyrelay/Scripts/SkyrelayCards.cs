@@ -390,7 +390,8 @@ namespace Skyrelay
                                 if ((new Vector2(f.Position.x, f.Position.z) - t.Position).sqrMagnitude <= rSq)
                                     nearUnits += f.Units;
                             }
-                            float score = t.Units * 0.55f + nearUnits * 0.85f + (t.Kind == TowerKind.Beacon ? 4f : 0f);
+                            float focus = Counterattack(side) && aiFronts[t.Index].Friendly + aiFronts[t.Index].OwnAttack > 0 ? 8f : 0;
+                            float score = focus + t.Units * 0.55f + nearUnits * 0.85f + (t.Kind == TowerKind.Beacon ? 4f : 0f);
                             if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = t.Index; }
                         }
                         break;
@@ -416,6 +417,8 @@ namespace Skyrelay
                         if (ForcedMarchUntil[side] <= Time && ownFlightsUnits >= 6)
                         {
                             float score = 5f + ownFlightsUnits * 0.55f;
+                            if (Counterattack(side) && Flights.Exists(f => f.Side == side && !f.Arrived && Remaining(f) > 2))
+                                score += 4;
                             if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = -1; }
                         }
                         break;
@@ -426,15 +429,34 @@ namespace Skyrelay
             return CastCard(side, bestSlot, bestTarget);
         }
 
-        float FlightSpeedMultiplier(FlightState flight)
+        float FlightSpeedMultiplier(FlightState flight) => SpeedAt(flight.Side, Time);
+
+        // Integrate up to each known expiration. Future casts and clashes remain unknown.
+        float FlightSeconds(int side, float distance, float delay = 0)
+        {
+            float start = Time + delay, now = start;
+            while (distance > 0)
+            {
+                float end = ForcedMarchUntil[side] > now ? ForcedMarchUntil[side] : float.PositiveInfinity;
+                for (int i = 1; i < ThunderstormUntil.Length; i++)
+                    if (ThunderstormUntil[i] > now) end = Mathf.Min(end, ThunderstormUntil[i]);
+                float speed = SpeedAt(side, now);
+                if (distance <= (end - now) * speed) return now - start + distance / speed;
+                distance -= (end - now) * speed;
+                now = end;
+            }
+            return now - start;
+        }
+
+        float SpeedAt(int side, float now)
         {
             var cfg = SkyrelayBalance.Current;
             float mul = 1f;
-            if (IsForcedMarchActive(flight.Side)) mul *= cfg.ForcedMarchSpeedMultiplier;
+            if (ForcedMarchUntil[side] > now) mul *= cfg.ForcedMarchSpeedMultiplier;
             for (int caster = 1; caster < ThunderstormUntil.Length; caster++)
             {
-                if (ThunderstormUntil[caster] <= Time) continue;
-                mul *= caster == flight.Side ? cfg.ThunderstormFriendlySpeedMultiplier : cfg.ThunderstormEnemySpeedMultiplier;
+                if (ThunderstormUntil[caster] <= now) continue;
+                mul *= caster == side ? cfg.ThunderstormFriendlySpeedMultiplier : cfg.ThunderstormEnemySpeedMultiplier;
             }
             return Mathf.Clamp(mul, 0.25f, 3.0f);
         }

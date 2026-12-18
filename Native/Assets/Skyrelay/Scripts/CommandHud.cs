@@ -122,7 +122,8 @@ namespace Skyrelay
             bool inspired = ours && !Finished && tower.InspireUntil > match.Time;
             bool frozen = !Finished && tower.FrozenUntil > match.Time;
             bool ironWall = !Finished && tower.IronWallUntil > match.Time;
-            view.Signal.gameObject.SetActive(!Finished && (siege || view.Warned || focus || blocked || objective || inspired || frozen || ironWall));
+            string marker = PracticeSignal(tower);
+            view.Signal.gameObject.SetActive(!Finished && (marker != null || siege || view.Warned || focus || blocked || objective || inspired || frozen || ironWall));
             if (!view.Signal.gameObject.activeSelf)
             {
                 view.SignalBounds = default;
@@ -159,6 +160,7 @@ namespace Skyrelay
                 Signal(view, $"来袭 {front.Incoming}", "alert");
             else if (ironWall)
                 Signal(view, $"铁壁 {Mathf.CeilToInt(tower.IronWallUntil - match.Time)}s", "action");
+            else if (marker != null) Signal(view, marker, tower.Index == guideTarget ? "action" : "navy");
             else if (objective)
                 Signal(view, BattleGoal.Name(match.Goal.Type), "objectivePin");
             else
@@ -224,6 +226,7 @@ namespace Skyrelay
                     // A small preference for the current side avoids flicker during head motion.
                     float cost = attempt == 0 ? 0 : attempt < 3 ? 1 : 2;
                     if (v.SignalBounds.width > 0 && (Vector2)v.Signal.transform.localPosition == offset) cost -= 1.1f;
+                    if (Practice && giantTabletop && i == 1 && lesson < 3 && attempt < 3) cost += 6;
                     if (cost >= best) continue;
                     for (int j = 0; j < towerViews.Count; j++)
                     {
@@ -277,6 +280,13 @@ namespace Skyrelay
 
         void ShowGoal()
         {
+            if (Practice)
+            {
+                goalText.gameObject.SetActive(!menuOpen && !Finished);
+                goalText.text = instruction ?? "";
+                goalFill.gameObject.SetActive(false);
+                return;
+            }
             var goal = match.Goal;
             goalText.gameObject.SetActive(goal.Site >= 0 && !menuOpen);
             if (!goalText.gameObject.activeSelf) return;
@@ -356,6 +366,20 @@ namespace Skyrelay
                 var spec = CardCatalog.Get(match.PlayerHand[hoveredCard.Index]);
                 Show(spec.Title, spec.Tooltip);
             }
+            else if (Practice && !collecting)
+            {
+                if (lesson == 1) Show("占领", match.Orders == 0 ? "捏合或按住扳机 · 空处松开可取消" :
+                    "攻大于守就换旗 · 新塔需恢复金格");
+                else if (lesson == 2)
+                {
+                    var cfg = SkyrelayBalance.Current;
+                    Show("取舍", $"工坊每{cfg.FactoryUnitsPerBonus}人加1攻 · 晶塔产兵x{cfg.BeaconProduction:0.##}");
+                }
+                else if (match.PlayerHand.Count > 0) Show("手牌", "每张一次 · 拖错目标不会消耗");
+                else if (match.IsForcedMarchActive(1))
+                    Show("急行", $"行军 x{SkyrelayBalance.Current.ForcedMarchSpeedMultiplier:0.##} · 还剩 {match.ForcedMarchUntil[1] - match.Time:F1} 秒");
+                else Show("合攻", "让多队在围攻结束前抵达");
+            }
             else if (selected != 0 || collecting)
             {
                 int count = 0, units = 0;
@@ -389,20 +413,21 @@ namespace Skyrelay
             else if (hoverTower >= 0 && hoverTower < match.Towers.Count)
             {
                 var t = match.Towers[hoverTower];
-                if (t.Owner == MatchModel.PlayerSide)
+                var cfg = SkyrelayBalance.Current;
+                if (t.Owner == MatchModel.PlayerSide && (t.Dispatches == 0 || t.FrozenUntil > match.Time || t.Kind == TowerKind.Tower))
                     Show("驻军", t.FrozenUntil > match.Time ? $"冰封中  ·  {t.FrozenUntil - match.Time:F1} 秒后解冻" :
                         t.Dispatches == 0 ? $"整备中  ·  {t.Recharge:F1} 秒后可派兵" :
                         t.Units < 2 ? "兵力不足  ·  至少需要 2 人" : $"可派 {t.Units / 2} 人  ·  剩余 {t.Dispatches} 次");
-                else if (t.Kind == TowerKind.Beacon) Show("晶塔", "占领后以双倍速度增兵");
-                else if (t.Kind == TowerKind.Guard) Show("盾塔", "有守军时，每队抵消 2 点进攻");
-                else if (t.Kind == TowerKind.Factory) Show("工坊", "出征小队每抵达 5 人，攻击多 1 点");
+                else if (t.Kind == TowerKind.Beacon) Show("晶塔", $"占领后产兵速度 x{cfg.BeaconProduction:0.##}");
+                else if (t.Kind == TowerKind.Guard) Show("盾塔", $"有守军时，每队抵消 {cfg.GuardBlock} 点进攻");
+                else if (t.Kind == TowerKind.Factory) Show("工坊", $"每抵达 {cfg.FactoryUnitsPerBonus} 人，进攻多 1 点");
                 else Show(t.Port ? "港口" : "哨塔", "先选蓝塔，再点这里发起进攻");
             }
             else if (match.State == MatchState.Ready) Show("出击", OpticalActive ? "捏住蓝塔划过友塔合围，拖到目标松开  ·  双手空捏移缩放" : ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
             else if (match.Flights.Exists(f => f.Clash != null && f.Side == MatchModel.PlayerSide)) Show("拦截", "空中遭遇  ·  余兵将继续前进");
             else if (match.Goal.Site >= 0) Show(BattleGoal.Name(match.Goal.Type), match.Goal.Type == Objective.Relief ?
                 "援军抵达才计数  ·  击退围攻后获胜" : "金环标记目标  ·  多选可联合派兵");
-            else if (!match.Conquest) Show("占领", "夺下中立盾塔  ·  每队抵消 2 点进攻");
+            else if (!match.Conquest) Show("占领", $"夺下中立盾塔  ·  每队抵消 {SkyrelayBalance.Current.GuardBlock} 点进攻");
             else Show("目标", rivals == 0 ? "守住据点，击退敌方在途部队" : "夺下所有敌塔  ·  可向蓝塔增援");
         }
 
@@ -424,7 +449,9 @@ namespace Skyrelay
             {
                 var extra = preview.Sent > preview.Arriving ? $"损 {preview.Sent - preview.Arriving}" :
                     front.Friendly > 0 ? $"在途 {front.Friendly}" : $"{preview.Duration:F1} 秒";
-                if (preview.Routes > 1)
+                if (!friendly && preview.Power != preview.Arriving)
+                    Show("攻防", $"抵达 {preview.Arriving}  ·  攻 {preview.Power}  对  守 {match.Towers[hoverTower].Units}");
+                else if (preview.Routes > 1)
                     Show(friendly ? "合援" : "合围", $"{preview.Routes} 塔共 {preview.Power}  ·  预计 {preview.Duration:F1} 秒");
                 else
                     Show(friendly ? "增援" : "进攻", $"发 {preview.Sent}  ·  预计到 {preview.Arriving}  ·  {extra}");

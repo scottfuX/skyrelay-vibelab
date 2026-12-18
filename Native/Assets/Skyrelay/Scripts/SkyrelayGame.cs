@@ -244,6 +244,8 @@ namespace Skyrelay
             BindXrOriginEvents();
             LoadMission(0);
             CheckAutoDemoLaunch();
+            if (Application.isPlaying && !autoDemoEnabled && ShouldTrain(TrainingKey))
+                BeginTraining(1);
         }
 
         void BindXrOriginEvents()
@@ -573,14 +575,24 @@ namespace Skyrelay
 
         void LoadMission(int index)
         {
+            lesson = 0;
+            suspendedMatch = null;
             mission = Mathf.Clamp(index, 0, MatchModel.MissionCount - 1);
             match = new MatchModel(mission, difficulty, tactical);
+            MountBoard();
+        }
+
+        void MountBoard(bool resume = false)
+        {
             effects.Clear();
-            match.Impact += effects.Burst;
-            match.TowerImpact += OnTowerImpact;
-            match.AirClash += OnAirClash;
-            match.CardCast += OnCardCast;
-            match.LightningStrike += OnLightningStrike;
+            if (!resume)
+            {
+                match.Impact += effects.Burst;
+                match.TowerImpact += OnTowerImpact;
+                match.AirClash += OnAirClash;
+                match.CardCast += OnCardCast;
+                match.LightningStrike += OnLightningStrike;
+            }
             ResetCardViewsForMission();
             fronts = new Front[match.Towers.Count];
             routes = new DispatchPreview[match.Towers.Count];
@@ -1323,7 +1335,7 @@ namespace Skyrelay
                     InteractiveTarget cand = b.Root.GetComponent<InteractiveTarget>();
                     if (cand == null) continue;
                     if (cand.Kind == InteractiveKind.Mission && !menuOpen) continue;
-                    if (cand.Kind == InteractiveKind.Button && menuOpen && cand.Action is not ("map" or "difficulty" or "rules")) continue;
+                    if (cand.Kind == InteractiveKind.Button && menuOpen && cand.Action is not ("map" or "difficulty" or "rules" or "next")) continue;
                     Vector3 rel = b.Root.transform.InverseTransformPoint(worldPoint);
                     BoxCollider box = b.Root.GetComponent<BoxCollider>();
                     Vector3 half = (box ? box.size : new Vector3(1.8f, .8f, .65f)) * 0.5f;
@@ -1567,7 +1579,7 @@ namespace Skyrelay
                 InteractiveTarget candidate = hit.collider.GetComponentInParent<InteractiveTarget>();
                 if (candidate == null) continue;
                 if (candidate.Kind == InteractiveKind.Mission && !menuOpen) continue;
-                if (candidate.Kind == InteractiveKind.Button && menuOpen && candidate.Action is not ("map" or "difficulty" or "rules")) continue;
+                if (candidate.Kind == InteractiveKind.Button && menuOpen && candidate.Action is not ("map" or "difficulty" or "rules" or "next")) continue;
                 nearest = hit.distance;
                 target = candidate;
                 point = hit.point;
@@ -1603,6 +1615,7 @@ namespace Skyrelay
                 if (!menuOpen) return;
                 if (hand.Optical && InputNow < hand.ButtonCooldownUntil) return;
                 hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
+                RememberTraining();
                 difficulty = menuDifficulty;
                 tactical = menuTactical;
                 LoadMission(target.Index);
@@ -1692,6 +1705,7 @@ namespace Skyrelay
                         castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, -1);
                     else if (spec.Target != CardTargetMode.Global && hand.CardTargetTower >= 0)
                         castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, hand.CardTargetTower);
+                    if (!castOk && Practice) Reject(hand, "未消耗 · 拖到标记处再松开");
                     CancelHeldCard(hand, !castOk);
                 }
                 else
@@ -1775,6 +1789,16 @@ namespace Skyrelay
 
         void ClickButton(string action)
         {
+            if (action == "next" && menuOpen)
+            {
+                BeginTraining(1);
+                return;
+            }
+            if (Practice && !menuOpen && action is "next" or "reset" or "continue" or "difficulty")
+            {
+                TrainingAction(action);
+                return;
+            }
             if (action == "group")
             {
                 if (menuOpen || paused || Finished || grabbing) return;
@@ -1920,6 +1944,7 @@ namespace Skyrelay
             {
                 if (match.State == MatchState.Won)
                 {
+                    if (lesson == 3) RememberTraining();
                     battleAudio?.PlayWin();
                     finishedAt = clock;
                 }
@@ -1944,6 +1969,7 @@ namespace Skyrelay
             UpdateHandDragArc(rightHand, IsDraggingTower(rightHand));
             urgentTower = -1;
             for (int i = 0; i < match.Towers.Count; i++) fronts[i] = match.ReadFront(i);
+            GuidePractice();
             if (Aiming) preview = match.PreviewGroup(selected, hoverTower, MatchModel.PlayerSide, fronts[hoverTower].Deadline, routes);
             for (int i = 0; i < match.Towers.Count && i < towerViews.Count; i++) RefreshTower(match.Towers[i], towerViews[i]);
             if (!menuOpen) PlaceSignals();
@@ -1990,7 +2016,9 @@ namespace Skyrelay
             view.OwnerRing.sharedMaterial = tower.Owner == 0 ? gold : ownerMaterials[tower.Owner];
             bool rallied = Selected(tower.Index) && CountBits(selected) >= 2;
             bool inspired = tower.Owner == MatchModel.PlayerSide && tower.InspireUntil > match.Time;
-            bool active = Selected(tower.Index) || tower.Index == hoverTower || tower.SiegeUntil > 0f || view.Warned || inspired;
+            bool guided = Practice && !Finished && (tower.Index == guideTarget ||
+                guideCard == null && selected == 0 && tower.Index == guideSource);
+            bool active = guided || Selected(tower.Index) || tower.Index == hoverTower || tower.SiegeUntil > 0f || view.Warned || inspired;
             view.Ring.gameObject.SetActive(active);
             if (active)
             {
@@ -1998,7 +2026,7 @@ namespace Skyrelay
                     rallied ? Color.Lerp(Mint, Honey, 0.55f) :
                     Selected(tower.Index) ? Mint :
                     view.Warned ? Coral :
-                    inspired ? Honey : Brass;
+                    guided || inspired ? Honey : Brass;
                 StyleCourse(view.Ring, ringColor);
             }
             RefreshRoute(tower, view);
@@ -2152,14 +2180,14 @@ namespace Skyrelay
                 string caption = button.Caption;
                 if (button.Action == "map") caption = menuOpen ? "返回" : "选关";
                 if (button.Action == "pause") caption = paused ? "继续" : "暂停";
-                if (button.Action == "next") caption = mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
-                if (button.Action == "difficulty") caption = DifficultyName(menuOpen ? menuDifficulty : difficulty);
+                if (button.Action == "next") caption = menuOpen ? "教程" : Practice ? "跳过" : mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
+                if (button.Action == "difficulty") caption = Practice && !menuOpen ? (lesson == 3 ? "离开" : "下节") : DifficultyName(menuOpen ? menuDifficulty : difficulty);
                 if (button.Action == "rules")
                 {
                     button.Root.SetActive(menuOpen);
                     caption = menuTactical ? "战术" : "征服";
                 }
-                if (button.Action == "pause" || button.Action == "reset" || button.Action == "next")
+                if (button.Action == "pause" || button.Action == "reset")
                     button.Root.SetActive(!menuOpen);
                 if (button.Action == "group")
                 {
@@ -2168,7 +2196,7 @@ namespace Skyrelay
                 }
                 if (button.Label.text != caption) button.Label.text = caption;
                 bool hovered = IsHovering(button.Root);
-                bool active = button.Action == "pause" && paused || button.Action == "map" && menuOpen || button.Action == "group" && collecting;
+                bool active = menuOpen && button.Action == "next" || button.Action == "pause" && paused || button.Action == "map" && menuOpen || button.Action == "group" && collecting;
                 var face = deck[hovered ? "hover" : active ? "active" : "button"];
                 if (button.Face.sharedMesh != face) button.Face.sharedMesh = face;
                 string key = button.Action switch
@@ -2207,6 +2235,7 @@ namespace Skyrelay
             string sub = won
                 ? $"用时 {match.Time:F1} 秒  ·  {(OpticalActive ? "捏合立即开战" : "点击继续征战")}"
                 : $"调整阵线  ·  {(OpticalActive ? "捏合再战一局" : "点击再战一局")}";
+            if (Practice && won) main = lesson == 3 ? "练习完成 · 返回战场" : "练习成功 · 下一课";
             if (medallionTitle.text != main) medallionTitle.text = main;
             if (medallionSub.text != sub) medallionSub.text = sub;
             if (medallionCoreRenderer != null)

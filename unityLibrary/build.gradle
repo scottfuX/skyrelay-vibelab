@@ -174,7 +174,6 @@ def buildIl2CppImpl(String workingDir, String configuration, String architecture
 }
 
 // Convert MSVC error with path(column, line) to Android Studio clickable links
-// C:/Test.cpp(232,5): error: some error -> C:/Test.cpp:232 Column 5: error: some error
 // /Test.cpp(232,5): error: some error -> /Test.cpp:232 Column 5: error: some error
 def convertPathsWithLineNumbersToHyperlink(String contents) {
     if (contents == null)

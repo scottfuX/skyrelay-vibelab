@@ -220,9 +220,9 @@ namespace Skyrelay.EditorTools
             Snapshot(Path.GetFileName(output));
             var harbor = (MatchModel)model.GetValue(game);
             harbor.Send(0, 5, 1);
-            harbor.Tick(4.1f);
+            harbor.Tick(5.8f);
             Snapshot("Approach.png");
-            harbor.Tick(2f);
+            harbor.Tick(1.2f);
             Snapshot("Defence.png");
             const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
             var hand = typeof(SkyrelayGame).GetField("leftHand", fields).GetValue(game);
@@ -235,7 +235,7 @@ namespace Skyrelay.EditorTools
             Snapshot("Relief.png");
             up.Invoke(game,new[]{hand,Tower(5)});
             if (harbor.Orders != 2) throw new Exception("Drag reinforcement failed");
-            harbor.Tick(3.7f);
+            harbor.Tick(4.2f);
             if (harbor.Towers[5].Owner != 1) throw new Exception("Reinforcement failed to hold port");
             Snapshot("Held.png");
             foreach(int level in new[]{8,11,12,15,19,22})
@@ -420,6 +420,8 @@ namespace Skyrelay.EditorTools
 
             // Clean up Giant preview state and restore desktop camera/board for remaining Seated checks.
             setDirect.Invoke(game, new object[] { true, false, restHandPos, dragHandRot, 0f, 24.10f });
+            clearTime.Invoke(game, null);
+            TrainingChecks.Play(game, boardT, Snapshot);
             clearTime.Invoke(game, null);
             boardT.position = savedBoardPos;
             boardT.rotation = savedBoardRot;
@@ -1018,8 +1020,8 @@ namespace Skyrelay.EditorTools
             mWall.TestSetHands(new[] { CardKind.IronWall }, new CardKind[0], 99f);
             mWall.CastCard(1, 0, 0);
             mWall.Send(3, 0, 2); // 10 enemy units -> under 50% IronWall reduction, attack power = 5!
-            mWall.Tick(3.5f);
-            if (mWall.ReadFront(0).Attack > 6)
+            mWall.Tick(4f);
+            if (mWall.ReadFront(0).Attack != 5)
                 throw new Exception($"IronWall failed to halve siege damage (got attack={mWall.ReadFront(0).Attack})");
 
             // Celestial 3 cards: Skyfire, FrostSeal, Thunderstorm
