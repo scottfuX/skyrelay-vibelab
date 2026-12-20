@@ -21,6 +21,7 @@ namespace Skyrelay
             var cfg = SkyrelayBalance.Current;
             int reserve = Mission switch
             {
+                0 => -4,
                 5 => 3,
                 6 or 10 or 18 or 20 => 2,
                 7 or 19 => -2,

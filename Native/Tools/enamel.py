@@ -190,11 +190,16 @@ def bastion():
                     (.54, .54, .11, INK), (.46, .32, .19, TEAM), (.3, .24, .075, BRASS),
                     (.17, .015, .27, LIGHT)])
     radial(12, .54, .51, (.137, .13, .6), SLATE, 0, -.29)
-    radial(12, .49, 1.19, (.18, .16, .266), IVORY)
-    radial(12, .49, 1.347, (.19, .18, .055), BRASS)
     for size, y, paint in [(1, -.62, HONEY), (.79, -.66, TEAM), (.38, -.7, LIGHT)]:
         box((0, y, .62), (size*.372, .067, size*.372), paint, (0, .785, 0))
     finish("Bastion", (6, 0, 0))
+    # An independently traversing crown with a pair of projecting shield plates.
+    radial(12, .49, 1.19, (.18, .16, .266), IVORY)
+    radial(12, .49, 1.347, (.19, .18, .055), BRASS)
+    for side in (-1, 1):
+        for size, radius, paint in [(.34, .596, HONEY), (.275, .635, TEAM), (.12, .672, GLASS)]:
+            box((0, side*radius, 1.215), (size, .049, size), paint, (0, math.pi/4, 0))
+    finish("Rampart", (6, 0, 0))
 
 
 def details():

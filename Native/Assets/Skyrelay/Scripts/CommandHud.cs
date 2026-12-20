@@ -14,6 +14,9 @@ namespace Skyrelay
         MaterialPropertyBlock courseStyle;
         BillboardText actionText, scoreText, goalText, blueScore, redScore;
         Transform goalFill;
+        BillboardText weather;
+        float stormUntil;
+        string stormHit;
         MeshFilter actionPlate;
         Front[] fronts;
         DispatchPreview preview;
@@ -46,6 +49,8 @@ namespace Skyrelay
             deck.Art(scoreText.transform, "score", 0, -.03f, 5.13f, .91f);
             blueScore = deck.Text("Allies", scoreText.transform, Vector3.left*1.38f, "", new Color(.55f,.86f,1), .465f, .72f);
             redScore = deck.Text("Rivals", scoreText.transform, Vector3.right*1.38f, "", new Color(1,.65f,.53f), .465f, .72f);
+            weather = deck.Text("March timers", scoreText.transform, new Vector3(-.8f, .84f, 0), "", Honey, .34f, 7.1f);
+            deck.Art(weather.transform, "objective", 0, -.025f, 7.65f, .68f);
             goalText = deck.Text("Objective", hudRoot, new Vector3(-.39f, 3.43f, 5.85f), "", Honey, .337f, 5.57f);
             deck.Art(goalText.transform, "objective", 0, -.025f, 6.16f, .708f);
             goalFill = deck.Art(goalText.transform, "progress", 0, 0, 1, .056f, 3).transform;
@@ -60,13 +65,14 @@ namespace Skyrelay
         {
             view.Units = deck.Text("Units", view.Root.transform, Vector3.up * height, "", Color.white, .482f, .82f);
             var anchor = view.Units.transform;
+            anchor.localRotation = ReadingAngle;
             view.Plate = deck.Art(anchor, "pin0", 0, -.065f, 1.06f, .9f);
             for (int i = 0; i < view.Charges.Length; i++)
                 view.Charges[i] = deck.Art(anchor, "charge", 0, 0, .31f, .072f, 3);
 
             view.Signal = deck.Text("Signal", anchor, Vector3.up*.655f, "", Ivory, .302f, 1.65f, layer: 8);
             view.SignalPlate = deck.Art(view.Signal.transform, "alert", 0, -.018f, 1.98f, .574f, 6);
-            view.Countdown = deck.Art(view.Signal.transform, "charge", 0, 0, 1, .055f, 7).transform;
+            view.Countdown = deck.Art(view.Signal.transform, "charge", 0, 0, 1, .055f, 7);
             view.Signal.gameObject.SetActive(false);
         }
 
@@ -119,17 +125,23 @@ namespace Skyrelay
             bool focus = Aiming && tower.Index == hoverTower;
             bool blocked = Aiming && preview.Routes > 0 && Selected(tower.Index) && routes[tower.Index].Sent == 0 && tower.Index != hoverTower;
             bool objective = tower.Index == match.Goal.Site;
-            bool inspired = ours && !Finished && tower.InspireUntil > match.Time;
+            view.Role = tower.Kind switch
+            {
+                TowerKind.Factory => "加攻", TowerKind.Guard => "抵挡",
+                TowerKind.Beacon => "快产", _ => "产兵"
+            };
             bool frozen = !Finished && tower.FrozenUntil > match.Time;
             bool ironWall = !Finished && tower.IronWallUntil > match.Time;
             string marker = PracticeSignal(tower);
-            view.Signal.gameObject.SetActive(!Finished && (marker != null || siege || view.Warned || focus || blocked || objective || inspired || frozen || ironWall));
+            view.Signal.gameObject.SetActive(!Finished);
             if (!view.Signal.gameObject.activeSelf)
             {
                 view.SignalBounds = default;
                 return;
             }
-            if (!siege) view.Countdown.gameObject.SetActive(false);
+            bool receipt = match.Time < view.ReceiptUntil;
+            bool growing = tower.Owner > 0 && !frozen && tower.Units < tower.MaxUnits;
+            if (!siege && !growing) view.Countdown.gameObject.SetActive(false);
             if (focus)
             {
                 if (preview.Routes == 0)
@@ -141,17 +153,23 @@ namespace Skyrelay
                 else if (threat)
                     Signal(view, OnTime(front) ? "能赶上" : $"晚 {preview.Duration - front.Deadline:F1}s",
                         OnTime(front) ? "action" : "alert");
-                else if (preview.Routes > 1)
-                    Signal(view, $"{(ours ? "合援" : "合围")} {preview.Power} · {preview.Duration:F1}s", ours ? "action" : "navy");
                 else
-                    Signal(view, $"{(ours ? "援" : "攻")} {preview.Power}  {preview.Duration:F1}s", ours ? "action" : "navy");
+                    Signal(view, $"{preview.Duration:F1}s", ours ? "action" : "navy");
+            }
+            else if (siege && (ironWall || frozen))
+            {
+                string effect = (ironWall ? $"壁{Mathf.CeilToInt(tower.IronWallUntil-match.Time)}s" : "")
+                    + (frozen ? $"冻{Mathf.CeilToInt(tower.FrozenUntil-match.Time)}s" : "");
+                Signal(view, $"攻{front.Attack} {effect}", ours ? "alert" : "navy");
             }
             else if (frozen)
-                Signal(view, $"冰封 {Mathf.CeilToInt(tower.FrozenUntil - match.Time)}s", "navy");
+                Signal(view, $"冰封{Mathf.CeilToInt(tower.FrozenUntil - match.Time)}s", "navy");
             else if (contested)
                 Signal(view, $"来袭 {front.EnemyWave}", "alert");
             else if (siege)
                 Signal(view, $"{(critical ? "危城" : "攻")} {front.Attack}  {front.Deadline:F1}s", ours ? "alert" : "navy");
+            else if (receipt && !critical)
+                Signal(view, view.Receipt, "action");
             else if (blocked && !threat)
                 Signal(view, "留守", "alert");
             else if (critical)
@@ -159,16 +177,25 @@ namespace Skyrelay
             else if (threat)
                 Signal(view, $"来袭 {front.Incoming}", "alert");
             else if (ironWall)
-                Signal(view, $"铁壁 {Mathf.CeilToInt(tower.IronWallUntil - match.Time)}s", "action");
+                Signal(view, $"铁壁{Mathf.CeilToInt(tower.IronWallUntil - match.Time)}s", "action");
             else if (marker != null) Signal(view, marker, tower.Index == guideTarget ? "action" : "navy");
+            else if (ours && tower.InspireUntil > match.Time)
+                Signal(view, "鼓舞", "action");
             else if (objective)
                 Signal(view, BattleGoal.Name(match.Goal.Type), "objectivePin");
             else
-                Signal(view, "破城鼓舞", "action");
+                Signal(view, "", "navy");
+            var line = deck[siege ? "charge" : "progress"];
+            if (view.Countdown.sharedMesh != line) view.Countdown.sharedMesh = line;
+            if (!siege && growing)
+            {
+                float span = view.SignalPlate.transform.localScale.x - .42f;
+                Fill(view.Countdown.transform, -span/2, -.20f, span, tower.Growth);
+            }
             if (siege)
             {
                 float duration = tower.Owner == 0 ? MatchModel.NeutralSeconds : MatchModel.SiegeSeconds;
-                Fill(view.Countdown, -.73f, -.195f, 1.46f, front.Deadline / duration);
+                Fill(view.Countdown.transform, -.73f, -.195f, 1.46f, front.Deadline / duration);
             }
         }
 
@@ -182,37 +209,51 @@ namespace Skyrelay
 
         void Signal(TowerView view, string label, string background)
         {
+            if (label.Length == 0) label = view.Role;
+            else if (!(view.Role == "抵挡" && label.Contains("盾挡") || view.Role == "加攻" && label.Contains("工坊+")))
+                label = view.Role + " " + label;
             if (view.SignalPlate.sharedMesh != deck[background]) view.SignalPlate.sharedMesh = deck[background];
             if (view.Signal.text == label) return;
+            float w = label.Length == 2 ? 1.14f : label.Length <= 6 ? 1.98f : 2.42f;
+            view.Signal.MaxWidth = w - .27f;
             view.Signal.text = label;
-            float w = label.Length == 2 ? 1.18f : label.Length >= 11 ? 2.24f : 1.98f;
             view.SignalPlate.transform.localScale = new Vector3(w, .574f, 1);
         }
 
-        // Compare angular extents from the centre eye so both eyes see the same placement.
+        // Compare label extents from the authored viewing point, in board units.
         // Only the callout moves, never the clickable garrison or the tower's collider.
         void PlaceSignals()
         {
-            var camera = eye.transform.worldToLocalMatrix;
-            float scale = boardRoot.lossyScale.x;
+            Vector3 viewpoint = giantTabletop
+                ? new Vector3(0, GiantDropMeters, -GiantForwardMeters) / GiantBoardScale
+                : new Vector3(0, .60f, -1.15f) / InitialBoardScale;
+            var projection = Quaternion.Inverse(giantTabletop ? ReadingAngle : Quaternion.Euler(22, 0, 0));
+            Rect FixedPanel(Transform panel, float width, float height)
+            {
+                Vector3 q = projection * (panel.localPosition - viewpoint);
+                Vector2 size = new Vector2(width, height) / q.z;
+                return new Rect((Vector2)q / q.z - size * .5f, size);
+            }
+            var goalBox = FixedPanel(goalText.transform, 6.4f, .98f);
+            var enemyBox = FixedPanel(enemyCardsRoot, 2.5f, 2.45f);
             foreach (var v in towerViews)
             {
-                var p = camera.MultiplyPoint3x4(v.Units.transform.position);
+                var p = projection * (v.Root.transform.localPosition + v.Units.transform.localPosition - viewpoint);
                 float depth = Mathf.Max(.01f, p.z);
-                v.ScreenScale = scale/depth;
-                v.PinBounds = new Rect((Vector2)p/depth - new Vector2(.57f,.47f)*v.ScreenScale,
-                    new Vector2(1.14f,.87f)*v.ScreenScale);
+                v.ScreenScale = 1f/depth;
+                v.PinBounds = new Rect((Vector2)p/depth - new Vector2(.63f,.51f)*v.ScreenScale,
+                    new Vector2(1.26f,.95f)*v.ScreenScale);
             }
             for (int i = 0; i < towerViews.Count; i++)
             {
                 var v = towerViews[i];
                 if (!v.Signal.gameObject.activeSelf) continue;
-                float half = v.SignalPlate.transform.localScale.x*.5f;
-                var size = new Vector2(half*2, .57f)*v.ScreenScale;
+                float half = v.SignalPlate.transform.localScale.x*.5f + .035f;
+                var size = new Vector2(half*2, .61f)*v.ScreenScale;
                 var origin = v.PinBounds.center + Vector2.up*(.035f*v.ScreenScale);
                 float best = float.PositiveInfinity;
                 Vector2 chosen = default;
-                for (int attempt = 0; attempt < 5; attempt++)
+                for (int attempt = 0; attempt < 12; attempt++)
                 {
                     var offset = attempt switch
                     {
@@ -220,13 +261,21 @@ namespace Skyrelay
                         2 => new Vector2(.36f, .655f),
                         3 => new Vector2(-half-.58f, 0),
                         4 => new Vector2(half+.58f, 0),
+                        5 => new Vector2(-.72f, .655f),
+                        6 => new Vector2(.72f, .655f),
+                        7 => new Vector2(-half-.58f, -.42f),
+                        8 => new Vector2(half+.58f, -.42f),
+                        9 => new Vector2(0, -.82f),
+                        10 => new Vector2(-.55f, -.82f),
+                        11 => new Vector2(.55f, -.82f),
                         _ => new Vector2(0, .655f)
                     };
                     var bounds = new Rect(origin + offset*v.ScreenScale - size*.5f, size);
-                    // A small preference for the current side avoids flicker during head motion.
-                    float cost = attempt == 0 ? 0 : attempt < 3 ? 1 : 2;
+                    // A small preference for the current side avoids flicker during gameplay.
+                    float cost = attempt == 0 ? 0 : attempt < 3 ? 1 : attempt < 7 ? 2 : attempt < 9 ? 3 : 4;
                     if (v.SignalBounds.width > 0 && (Vector2)v.Signal.transform.localPosition == offset) cost -= 1.1f;
-                    if (Practice && giantTabletop && i == 1 && lesson < 3 && attempt < 3) cost += 6;
+                    if (bounds.Overlaps(goalBox) && (Practice || match.Goal.Site >= 0)) cost += 8;
+                    if (bounds.Overlaps(enemyBox) && match.CardsEnabled) cost += 8;
                     if (cost >= best) continue;
                     for (int j = 0; j < towerViews.Count; j++)
                     {
@@ -319,6 +368,11 @@ namespace Skyrelay
         void RefreshCommandHud()
         {
             ShowGoal();
+            ShowWeather();
+            bool showHeader = menuOpen || match.State != MatchState.Won;
+            titleText.gameObject.SetActive(showHeader);
+            scoreText.gameObject.SetActive(showHeader);
+            if (!showHeader) goalText.gameObject.SetActive(false);
             int ours = 0, rivals = 0;
             foreach (var tower in match.Towers)
             {
@@ -337,7 +391,10 @@ namespace Skyrelay
             if (menuOpen)
             {
                 var hovered = activeHand?.Hover ?? desktopHover ?? rightHand.Hover ?? leftHand.Hover;
-                if (hovered != null && hovered.Kind == InteractiveKind.Mission)
+                if (page == ChartPage.Offer) Show("第8关", "双方各三张牌 · 先练习或跳过开战");
+                else if (page == ChartPage.Lessons) Show("教程", CanReplayCards ? "基础两课 · 手牌两课 · 随时返回原局" : "基础两课 · 随时返回原局");
+                else if (page == ChartPage.Skins) Show("换手", "切换双手外观 · 自动保存");
+                else if (hovered != null && hovered.Kind == InteractiveKind.Mission)
                 {
                     int index = hovered.Index;
                     var mode = menuTactical ? BattleGoal.For(index) : Objective.Conquer;
@@ -351,33 +408,44 @@ namespace Skyrelay
             else if (GetCardDraggingHand() is HandState cardHand)
             {
                 var spec = CardCatalog.Get(cardHand.HeldCardKind);
-                if (cardHand.CardTargetTower >= 0)
-                    Show("施放", $"松开释放 {spec.Title}  ·  {spec.ShortHint}");
-                else if (cardHand.CardGlobalArmed)
-                    Show("施放", $"松开全局释放 {spec.Title}  ·  {spec.ShortHint}");
-                else
-                    Show(spec.Title, spec.Target == CardTargetMode.Global ? "拖进沙盘中央松开释放  ·  拖回取消" : "拖至合法哨塔松开释放  ·  空处松开取消");
+                if (cardHand.CardTargetTower >= 0 || cardHand.CardGlobalArmed)
+                    Show(spec.Title, CardPreview(spec.Kind, cardHand.CardTargetTower));
+                else Show(spec.Title, $"{spec.TargetHint}松开 · 此处松开不消耗");
             }
             else if (Aiming) ShowRoute();
-            else if (clock < noticeUntil) Show("提示", notice, true);
+            else if (clock < noticeUntil) Show("提示", notice);
             else if ((activeHand?.Hover ?? desktopHover ?? rightHand.Hover ?? leftHand.Hover) is InteractiveTarget hoveredCard &&
                      hoveredCard.Kind == InteractiveKind.Card && hoveredCard.Index >= 0 && hoveredCard.Index < match.PlayerHand.Count)
             {
                 var spec = CardCatalog.Get(match.PlayerHand[hoveredCard.Index]);
                 Show(spec.Title, spec.Tooltip);
             }
-            else if (Practice && !collecting)
+            else if (hoverTower >= 0 && hoverTower < match.Towers.Count && !collecting)
+                InspectTower(match.Towers[hoverTower]);
+            else if (selected != 0 && !collecting && CountBits(selected) == 1)
             {
-                if (lesson == 1) Show("占领", match.Orders == 0 ? "捏合或按住扳机 · 空处松开可取消" :
-                    "攻大于守就换旗 · 新塔需恢复金格");
+                foreach (var t in match.Towers)
+                    if (Selected(t.Index)) InspectTower(t);
+            }
+            else if (Practice && !collecting && selected == 0)
+            {
+                if (lesson == 1)
+                    Show("哨塔", match.Orders == 0 ? "蓝塔派一半 · 开战后青条满补1人" :
+                        $"起点已产{towerViews[0].Produced}人 · 每{MatchModel.DispatchSeconds:0.#}秒回一金格");
                 else if (lesson == 2)
                 {
                     var cfg = SkyrelayBalance.Current;
-                    Show("取舍", $"工坊每{cfg.FactoryUnitsPerBonus}人加1攻 · 晶塔产兵x{cfg.BeaconProduction:0.##}");
+                    if (match.Towers[1].Owner == 0) Show("工坊", $"每队攻城 · 抵达每满{Mathf.Max(1,cfg.FactoryUnitsPerBonus)}人加1攻");
+                    else if (match.Towers[2].Owner == 0) Show("晶塔", $"占领后同条件产速x{cfg.BeaconProduction:0.##} · 青条满补1人");
+                    else if (towerViews[2].Produced < 6)
+                        Show("晶塔", $"同条件产速x{cfg.BeaconProduction:0.##} · 已补{towerViews[2].Produced}人");
+                    else Show("盾塔", $"有兵每队最多挡{cfg.GuardBlock}攻 · 晶塔已补{towerViews[2].Produced}人");
                 }
-                else if (match.PlayerHand.Count > 0) Show("手牌", "每张一次 · 拖错目标不会消耗");
-                else if (match.IsForcedMarchActive(1))
-                    Show("急行", $"行军 x{SkyrelayBalance.Current.ForcedMarchSpeedMultiplier:0.##} · 还剩 {match.ForcedMarchUntil[1] - match.Time:F1} 秒");
+                else if (guideCard.HasValue)
+                {
+                    var card = CardCatalog.Get(guideCard.Value);
+                    Show(card.Title, card.Tooltip);
+                }
                 else Show("合攻", "让多队在围攻结束前抵达");
             }
             else if (selected != 0 || collecting)
@@ -395,7 +463,7 @@ namespace Skyrelay
                 var front = fronts[urgentTower];
                 bool crit = urgentTower < towerViews.Count && towerViews[urgentTower].CriticalDanger;
                 if (t.Owner != MatchModel.PlayerSide) Show("争夺", $"敌军 {front.EnemyWave} 人正赶往同一据点", true);
-                else if (crit) Show("危城", $"危城告急  ·  敌军 {Mathf.Max(front.Incoming, front.Attack)} 人扑向薄弱据点，速援！", true);
+                else if (crit) Show("危城", $"危城告急 · 在途{front.Incoming}人 围攻{front.Attack} 速援！", true);
                 else if (t.SiegeUntil > 0) Show("守城", $"攻 {front.Attack}  /  守 {t.Units}  ·  剩 {front.Deadline:F1} 秒", true);
                 else Show("来袭", $"敌军 {front.Incoming} 人  ·  约 {front.FirstArrival:F1} 秒后抵达", true);
             }
@@ -403,31 +471,18 @@ namespace Skyrelay
             {
                 string tip = match.Goal.Type switch
                 {
-                    Objective.Hold => "首次派兵开始计时，晶塔失守即败",
+                    Objective.Hold => "派兵或出牌开始计时，晶塔失守即败",
                     Objective.Control => "各方分开累计，换旗后进度保留",
                     Objective.Relief => "首令引来 18 人  ·  先增援蓝色前哨",
                     _ => "先占侧翼，再向主城集结"
                 };
                 Show(BattleGoal.Name(match.Goal.Type), tip);
             }
-            else if (hoverTower >= 0 && hoverTower < match.Towers.Count)
-            {
-                var t = match.Towers[hoverTower];
-                var cfg = SkyrelayBalance.Current;
-                if (t.Owner == MatchModel.PlayerSide && (t.Dispatches == 0 || t.FrozenUntil > match.Time || t.Kind == TowerKind.Tower))
-                    Show("驻军", t.FrozenUntil > match.Time ? $"冰封中  ·  {t.FrozenUntil - match.Time:F1} 秒后解冻" :
-                        t.Dispatches == 0 ? $"整备中  ·  {t.Recharge:F1} 秒后可派兵" :
-                        t.Units < 2 ? "兵力不足  ·  至少需要 2 人" : $"可派 {t.Units / 2} 人  ·  剩余 {t.Dispatches} 次");
-                else if (t.Kind == TowerKind.Beacon) Show("晶塔", $"占领后产兵速度 x{cfg.BeaconProduction:0.##}");
-                else if (t.Kind == TowerKind.Guard) Show("盾塔", $"有守军时，每队抵消 {cfg.GuardBlock} 点进攻");
-                else if (t.Kind == TowerKind.Factory) Show("工坊", $"每抵达 {cfg.FactoryUnitsPerBonus} 人，进攻多 1 点");
-                else Show(t.Port ? "港口" : "哨塔", "先选蓝塔，再点这里发起进攻");
-            }
             else if (match.State == MatchState.Ready) Show("出击", OpticalActive ? "捏住蓝塔划过友塔合围，拖到目标松开  ·  双手空捏移缩放" : ours > 1 ? "多选蓝塔  ·  A / X 或 Shift 加选" : "先选蓝塔，再点目标派出一半兵力");
             else if (match.Flights.Exists(f => f.Clash != null && f.Side == MatchModel.PlayerSide)) Show("拦截", "空中遭遇  ·  余兵将继续前进");
             else if (match.Goal.Site >= 0) Show(BattleGoal.Name(match.Goal.Type), match.Goal.Type == Objective.Relief ?
                 "援军抵达才计数  ·  击退围攻后获胜" : "金环标记目标  ·  多选可联合派兵");
-            else if (!match.Conquest) Show("占领", $"夺下中立盾塔  ·  每队抵消 {SkyrelayBalance.Current.GuardBlock} 点进攻");
+            else if (!match.Conquest) Show("占领", $"有守军的盾塔 · 每队最多抵消 {SkyrelayBalance.Current.GuardBlock} 点进攻");
             else Show("目标", rivals == 0 ? "守住据点，击退敌方在途部队" : "夺下所有敌塔  ·  可向蓝塔增援");
         }
 
@@ -436,25 +491,108 @@ namespace Skyrelay
             var front = fronts[hoverTower];
             bool friendly = match.Towers[hoverTower].Owner == MatchModel.PlayerSide;
             if (preview.Routes == 0) Show("阻断", "直线受阻  ·  换一个目标中转", true);
-            else if (preview.Blocked > 0) Show("分兵", $"{preview.Routes} 队到 {preview.Arriving} 人  ·  {preview.Blocked} 塔受阻留守", true);
             else if (preview.Arriving == 0) Show("清障", $"派出 {preview.Sent} 人  ·  预计全部用于清障", true);
             else if (friendly && !float.IsInfinity(front.Deadline))
             {
                 float slack = front.Deadline - preview.Duration;
+                string cost = $"派{preview.Sent}" + (preview.Sent == preview.Arriving ? "" : $" 损{preview.Sent-preview.Arriving}");
                 if (preview.Timely > 0 && slack < 0)
-                    Show("救援", $"{preview.Timely} 人及时  ·  {preview.Arriving - preview.Timely} 人晚到", true);
-                else Show("救援", $"约 {preview.Arriving} 人抵达  ·  {(slack >= 0 ? "提前" : "晚到")} {Mathf.Abs(slack):F1} 秒", slack < 0);
+                    Show("救援", $"{cost} · 预计{preview.Timely}人及时 {preview.Arriving-preview.Timely}人晚到", true);
+                else Show("救援", $"{cost} 约{preview.Arriving}人到 · {(slack >= 0 ? "提前" : "晚到")} {Mathf.Abs(slack):F1} 秒", slack < 0);
             }
             else
             {
-                var extra = preview.Sent > preview.Arriving ? $"损 {preview.Sent - preview.Arriving}" :
-                    front.Friendly > 0 ? $"在途 {front.Friendly}" : $"{preview.Duration:F1} 秒";
-                if (!friendly && preview.Power != preview.Arriving)
-                    Show("攻防", $"抵达 {preview.Arriving}  ·  攻 {preview.Power}  对  守 {match.Towers[hoverTower].Units}");
-                else if (preview.Routes > 1)
-                    Show(friendly ? "合援" : "合围", $"{preview.Routes} 塔共 {preview.Power}  ·  预计 {preview.Duration:F1} 秒");
+                string blocked = preview.Blocked > 0 ? $" 留守{preview.Blocked}塔" : "";
+                string journey = $"派{preview.Sent}" + (preview.Sent > preview.Arriving ? $" 路损{preview.Sent-preview.Arriving}" : "");
+                if (friendly) Show("预计", $"{journey} · 增援+{preview.Arriving}人{blocked}");
                 else
-                    Show(friendly ? "增援" : "进攻", $"发 {preview.Sent}  ·  预计到 {preview.Arriving}  ·  {extra}");
+                {
+                    var hit = preview.Attack;
+                    bool factory = false;
+                    foreach (var t in match.Towers)
+                        if (routes[t.Index].Sent > 0 && t.Kind == TowerKind.Factory) factory = true;
+                    string mods = Modifiers(hit, factory, match.Towers[hoverTower].Kind == TowerKind.Guard);
+                    string opposition = preview.Duration > front.Deadline ? " 赶不上本轮" :
+                        $" 对守{match.Towers[hoverTower].Units}";
+                    Show("预计", $"{journey}{mods} 攻{hit.Power}{opposition}{blocked}");
+                }
+            }
+        }
+
+        static string Modifiers(AttackResult hit, bool factory = false, bool guard = false) =>
+            (hit.Bonus > 0 || factory ? $" 工坊+{hit.Bonus}" : "") +
+            (hit.Block > 0 || guard ? $" 盾挡{hit.Block}" : "") +
+            (hit.Wall > 0 ? $" 铁壁挡{hit.Wall}" : "");
+
+        void InspectTower(TowerState t)
+        {
+            var c = SkyrelayBalance.Current;
+            bool ours = t.Owner == MatchModel.PlayerSide;
+            string who = ours ? "我方" : t.Owner == 0 ? "中立" : "敌方";
+            string name = t.Kind switch
+            {
+                TowerKind.Guard => "盾塔", TowerKind.Factory => "工坊", TowerKind.Beacon => "晶塔",
+                _ => t.Port ? "港口" : towerViews[t.Index].Keep.name == "Mill" ? "风车" : "哨塔"
+            };
+            string state = t.Owner == 0 ? "占领才产兵" : t.Units >= t.MaxUnits ? "已满员" :
+                $"产{match.Production(t):0.##}人/秒";
+            string rule = t.Kind switch
+            {
+                TowerKind.Guard => $"有兵每队最多挡{c.GuardBlock}攻",
+                TowerKind.Factory => $"本塔攻城每队抵达满{Mathf.Max(1,c.FactoryUnitsPerBonus)}人+1攻",
+                TowerKind.Beacon => $"同条件产速x{c.BeaconProduction:0.##}",
+                _ => state
+            };
+            string side = ours ? t.Dispatches == 0 ? $"金格还需{t.Recharge:F1}秒" :
+                t.Units < 2 ? "满2人可派" : $"可派{t.Units/2}人" :
+                t.Kind == TowerKind.Tower ? $"产兵上限{t.MaxUnits}" : state;
+            if (!ours && t.Kind == TowerKind.Factory) side = "增援不加";
+            if (t.FrozenUntil > match.Time) side = $"冰封禁派停产{Mathf.CeilToInt(t.FrozenUntil-match.Time)}秒";
+            if (t.IronWallUntil > match.Time) side += $" 铁壁{Mathf.CeilToInt(t.IronWallUntil-match.Time)}秒";
+            if (ours && t.InspireUntil > match.Time && t.SiegeUntil <= 0 && t.FrozenUntil <= match.Time && t.Units < t.MaxUnits)
+                side += $" 鼓舞x{MatchModel.InspireMultiplier:0.##}";
+            if (ours && t.Kind == TowerKind.Beacon) rule += " " + state;
+            Show(name, $"{who} {rule} · {side}");
+        }
+
+        void Receipt(int index, string text)
+        {
+            var view = towerViews[index];
+            view.Receipt = text;
+            view.ReceiptUntil = match.Time + 2.1f;
+        }
+
+        void OnProduced(int site, int count)
+        {
+            var view = towerViews[site];
+            view.Produced += count;
+            if (Practice && view.Produced == count && match.Time >= view.ReceiptUntil && match.Towers[site].Owner == 1)
+                Receipt(site, $"补+{count}");
+        }
+
+        void OnReinforced(int site, int units) => Receipt(site, $"援+{units}");
+
+        void OnSiege(int site, AttackResult hit)
+        {
+            var view = towerViews[site];
+            var t = match.Towers[site];
+            if (view.Owner != t.Owner) view.Produced = 0;
+            string mods = Modifiers(hit);
+            if (mods.Length > 0)
+                Receipt(site, mods.TrimStart());
+            else if (t.Owner == 1 && t.Kind == TowerKind.Beacon)
+                Receipt(site, $"x{SkyrelayBalance.Current.BeaconProduction:0.##}");
+            else Receipt(site, $"战后{t.Units}");
+            if (Practice && lesson <= 2)
+            {
+                if (t.Kind == TowerKind.Beacon && t.Owner == 1)
+                {
+                    var multiplier = SkyrelayBalance.Current.BeaconProduction;
+                    float speed = match.Production(t);
+                    notice = speed > 0 ? $"同条件每秒 · 普通{speed/multiplier:0.##} 晶塔{speed:0.##}人" : "晶塔已满员";
+                }
+                else notice = $"实到{hit.Units}{mods} 攻{hit.Power} · 战后{t.Units}人";
+                noticeUntil = clock + 2.3f;
             }
         }
 

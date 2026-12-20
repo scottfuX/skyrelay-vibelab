@@ -37,13 +37,6 @@ namespace Skyrelay
             }
         }
 
-        void LateUpdate()
-        {
-            if (!enabled) return;
-            var camera = OverrideCamera != null ? OverrideCamera : Camera.main;
-            if (camera) transform.rotation = camera.transform.rotation;
-        }
-
         void OnDestroy() => Deck.Release(Mesh);
     }
 

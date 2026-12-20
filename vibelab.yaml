@@ -17,14 +17,14 @@ app:
     - file: assets/demo.mp4
       cover: assets/demo-cover-32s.png
 version:
-  name: 0.2.10
-  notes: 新增三关快速教程，可跟随引导练习出兵和增援，也可跳过或重试。优化裸手捏合操作，减少误触。放慢产兵和行军节奏，缩短围攻结算时间，为观察敌情和调兵留出更多时间。调整战役难度，前期更易上手，中后期敌军更善于补防和合围。
+  name: 0.2.14
+  notes: 沙盘现在会在追踪稳定后定位，选关页可复位或切换三套手部外观。基础教程分为出兵和增援两节，第 8 关解锁手牌和两节练习。新增建筑作用提示、攻防预估和结算反馈。风汐港有了昼夜变化，白天能看到云影、太阳雨和彩虹。调整远山与云海的层次，加入建筑动画和原创配乐《风过浮港》，可在选关页单独开关音乐。
   review_notes: 首屏为风汐港水平 XZ 桌面微缩沙盘（略低于视线，自然微俯视角），支持巨人裸手直拖与手柄双模式。裸手模式下无长光线、无指尖黄点：捏住己方蓝塔可单塔派兵或划过友塔一笔串连合围；桌面近沿 3 张微仰立体国策/天象手牌可直接捏住拖向目标塔或战场中央释放（拖回原位或空处松开不消耗）；远端右上角实时显示敌王剩余底牌数。食指轻戳近沿按钮或胜负立体勋章即可选关、重开与连战下一城；双手空捏水平旋转与缩放沙盘；手柄完整保留射线扳机玩法。无需游戏账号或联网。
 build:
   repo_url: https://github.com/scottfuX/skyrelay-vibelab
   repo_visibility: public
   tech_stack: unity
-  ai_tool: Devin
+  ai_tool: Codex CLI
   ai_model: GPT-6.3 Astra
-  features: [controller_support, hand_tracking]
+  features: [hand_tracking, controller_support]
   teammates: []

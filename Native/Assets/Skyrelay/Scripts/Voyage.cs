@@ -44,7 +44,16 @@ namespace Skyrelay
         readonly Material enamel = new Material(Resources.Load<Shader>("Enamel"));
         readonly Material whaleSkin,water;
         readonly Material[] skies = new Material[6];
-        readonly Transform sky, whale;
+        readonly Transform sky, whale, board;
+        readonly Cloudbank banks, rain, cumulus;
+        readonly Transform distant;
+        int weather;
+        float weatherStart;
+        bool firstFrame;
+        int chapter;
+        bool cycling;
+        float previousDusk = -1;
+        public float Night { get; private set; }
         public static readonly Color[] Factions = {
             new Color(.19f,.46f,.5f), new Color(.09f,.45f,.82f), new Color(.83f,.24f,.2f),
             new Color(.88f,.48f,.09f), new Color(.035f,.56f,.43f)
@@ -65,6 +74,7 @@ namespace Skyrelay
                 {
                     points[i]=new Vector3(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
                     colors[i]=new Color(reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle());
+                    colors[i]=Tag(name,points[i],colors[i]);
                     // Z was reflected by the exporter, so reverse each triangle.
                     indices[i]=i+2-2*(i%3);
                 }
@@ -75,10 +85,56 @@ namespace Skyrelay
             }
         }
 
-        public Voyage(Transform parent)
+        // Classify the authored panes once in linear RGB. Alpha is a lighting mask, never opacity.
+        static Color Tag(string name,Vector3 p,Color c)
+        {
+            c.a=0;
+            bool gold=c.r>.99f && c.r<1.1f;
+            bool glass=Mathf.Abs(c.g-.63f)<.02f && c.b>.6f && c.r<.08f;
+            switch(name)
+            {
+                case "Steward":
+                    if(c.b>.65f && c.r<.5f) c.r=2;
+                    break;
+                case "Citadel": if(glass) c.a=1; break;
+                case "Mill": if(gold && Mathf.Abs(c.g-.521f)<.005f && p.y<1.1f) c.a=1; break;
+                case "Cottage":
+                case "Windport":
+                    if(gold && (Mathf.Abs(c.g-.823f)<.005f || Mathf.Abs(c.g-.533f)<.005f) ||
+                        c.b>.8f && c.r>.05f && c.r<.08f && c.g>.53f) c.a=1;
+                    if(gold && Mathf.Abs(c.g-.591f)<.005f) c.a=1;
+                    break;
+                case "Foundry":
+                    if(gold && Mathf.Abs(p.x)>.53f && p.y<.7f) c.a=.75f;
+                    if(c.r<.02f && p.z<-.33f && p.y<1) c.a=.64f;
+                    break;
+                case "Flywheel":
+                    if(gold) c.a=.22f;
+                    if(glass) c.a=.52f;
+                    break;
+                case "Polaris":
+                case "Rampart":
+                case "Bastion":
+                    if(glass || c.b>.86f && c.g>.95f) c.a=.4f;
+                    break;
+            }
+            return c;
+        }
+
+        public Voyage(Transform parent, Transform table=null)
         {
             LoadPack("Isles");
             LoadPack("Regalia");
+            board=table;
+            if (board)
+            {
+                banks=new Cloudbank(table,false);
+                distant=new GameObject("Far weather").transform;
+                distant.SetParent(parent,false);
+                rain=new Cloudbank(distant,true);
+                cumulus=new Cloudbank(distant,false,true);
+            }
+            var horizon=Resources.Load<Shader>("Horizon");
             sky=new GameObject("Cloud sea").transform;
             sky.SetParent(parent,false);
             for(int i=0;i<6;i++)
@@ -89,38 +145,138 @@ namespace Skyrelay
                 face.transform.localRotation=i<4?Quaternion.Euler(0,90*i,0):Quaternion.Euler(i==4?-90:90,0,0);
                 face.transform.localPosition=face.transform.forward*30;
                 face.transform.localScale=Vector3.one*60.02f;
-                skies[i]=Visuals.Unlit(Color.white);
+                skies[i]=new Material(horizon);
                 face.GetComponent<Renderer>().sharedMaterial=skies[i];
             }
-            whale=Part("Whale",sky,Vector3.zero,.17f);
-            whaleSkin=whale.GetComponent<Renderer>().material;
+            whale=Part("Whale",distant ? distant : sky,Vector3.zero,.134f);
+            whaleSkin=new Material(enamel);
+            whale.GetComponent<Renderer>().sharedMaterial=whaleSkin;
             whaleSkin.SetFloat("_Swim",.85f);
             whaleSkin.SetVector("_Sun",new Vector4(.9f,.86f,.72f));
             whaleSkin.SetVector("_Fill",new Vector4(.56f,.69f,.85f));
             water=Visuals.Unlit(new Color(.32f,.85f,1));
         }
-        public void Region(int region,bool harbor)
+        public void Region(int region,bool harbor,int mission=0)
         {
+            chapter=region;
+            cycling=harbor;
+            weather=region==1?1:(mission+2)%3;
+            firstFrame=true;
             for(int i=0;i<6;i++)
             {
-                var tex=Resources.Load<Texture2D>($"Sky{region}_{i}");
-                tex.wrapMode=TextureWrapMode.Clamp;
-                skies[i].mainTexture=tex;
+                Texture2D Face(int index)
+                {
+                    var tex=Resources.Load<Texture2D>($"Sky{index}_{i}");
+                    tex.wrapMode=TextureWrapMode.Clamp;
+                    return tex;
+                }
+                skies[i].mainTexture=Face(region);
+                skies[i].SetTexture("_Midnight",harbor?Face(4):null);
             }
             whale.gameObject.SetActive(harbor);
-            enamel.SetVector("_Sun",region>=3?new Vector4(.85f,.54f,.35f):new Vector4(.88f,.76f,.62f));
-            enamel.SetVector("_Fill",region==4?new Vector4(.26f,.42f,.7f):new Vector4(.38f,.48f,.59f));
-            Color haze = region == 4 ? new Color(.84f,.87f,.94f) : new Color(.88f,.92f,.98f);
-            foreach (var face in skies) face.color = haze;
+            rain?.Enable(region==4);
+            previousDusk=-1;
+            Lighting(0);
         }
-        public void Draw(Camera camera,float time)
+
+        static float Fade(float t,float start,float end) => Mathf.SmoothStep(0,1,Mathf.InverseLerp(start,end,t));
+
+        void Lighting(float matchTime)
         {
+            float t=matchTime%64;
+            float lastNight=Night;
+            Night=cycling?Fade(t,16,29)-Fade(t,39,49):chapter==4?1:0;
+            float dusk=cycling?Fade(t,5,16)-Fade(t,46,62):chapter==3?1:0;
+            if(previousDusk==dusk && lastNight==Night) return;
+            previousDusk=dusk;
+            var sun=Vector3.Lerp(new Vector3(.88f,.76f,.62f),new Vector3(.85f,.54f,.35f),dusk);
+            enamel.SetVector("_Sun",Vector3.Lerp(sun,new Vector3(.108f,.165f,.32f),Night));
+            enamel.SetVector("_Fill",Vector3.Lerp(new Vector3(.38f,.48f,.59f),new Vector3(.048f,.085f,.18f),Night));
+            enamel.SetFloat("_Night",Night);
+            enamel.SetFloat("_Lamps",Mathf.Lerp(dusk*.58f,1,Night));
+            whaleSkin.SetFloat("_Night",Night);
+            water.color=Color.Lerp(new Color(.32f,.85f,1),new Color(.12f,.38f,.62f),Night);
+            var skyTint=Vector3.Lerp(new Vector3(.75f,.83f,.955f),new Vector3(.125f,.193f,.345f),Night);
+            if(cycling) skyTint=Vector3.Scale(skyTint,Vector3.Lerp(Vector3.one,new Vector3(1,.52f,.34f),dusk*(1-Night)));
+            foreach(var face in skies)
+            {
+                face.SetVector("_Tint",skyTint);
+                face.SetFloat("_Blend",cycling?Night:0);
+            }
+            var haze=chapter==1?new Color(.8f,.965f,.94f,.79f):new Color(.77f,.89f,1f,.46f);
+            haze=Color.Lerp(haze,new Color(.9f,.48f,.34f,.38f),dusk);
+            mist=Color.Lerp(haze,new Color(.055f,.136f,.305f,.45f),Night);
+            enamel.SetVector("_Haze",mist);
+        }
+
+        // Anchor only when tracking is placed or reset. Leaning doesn't tow the clouds.
+        public void AnchorWeather(Vector3 head)
+        {
+            if(distant) distant.position=head;
+            anchored=true;
+        }
+
+        bool anchored;
+        Color mist;
+
+        // Sunny, passing cloud and sunshower. No simulation random state or wall clock.
+        void Weather(float time)
+        {
+            if(firstFrame) { weatherStart=time; firstFrame=false; }
+            float age=time-weatherStart;
+            float day=chapter>=3?0:1-previousDusk;
+            float cloud=weather==1?1:0, shower=weather==2?1:0;
+            if(cycling)
+            {
+                float t=age%36;
+                cloud=Fade(t,6,11)-Fade(t,18,23);
+                shower=Fade(t,18,23)-Fade(t,30,36);
+            }
+            bool storm=chapter==4;
+            cloud*=day;
+            shower*=day;
+            float sun=day-cloud-shower;
+            var skyWeather=new Vector3(sun,cloud+.28f*shower,shower);
+            foreach(var face in skies)
+            {
+                face.SetVector("_Weather",skyWeather);
+                face.SetVector("_Centre",sky.position);
+            }
+            enamel.SetVector("_Weather",skyWeather);
+            if (!board) return;
+            enamel.SetMatrix("_Board",board.worldToLocalMatrix);
+            var color=mist;
+            if(chapter==1) color.a*=1+.14f*Mathf.Sin(time*.22f);
+            color=Color.Lerp(color,new Color(.39f,.58f,.71f,.76f),cloud*.76f);
+            color=Color.Lerp(color,new Color(.52f,.76f,.87f,.65f),shower);
+            banks.Draw(time,color);
+            cumulus.Enable(day>.001f);
+            if(day>.001f)
+                cumulus.Draw(time,Color.Lerp(new Color(1,.97f,.82f,.21f*day),
+                    new Color(.22f,.31f,.46f,1f*day),cloud+.4f*shower));
+            rain.Enable(storm || shower>.001f);
+            if(storm || shower>.001f)
+                rain.Draw(time,storm?new Color(.18f,.35f,.58f,.19f):new Color(.94f,1,1,.47f*shower));
+        }
+
+        public void Draw(Camera camera,float time,float matchTime=0)
+        {
+            Lighting(matchTime);
+            if(board)
+            {
+                if(!anchored) AnchorWeather(camera.transform.position);
+                // Keep depth falloff in tabletop units even when moving or scaling the board.
+                float scale=board.lossyScale.x;
+                float distance=Vector3.Distance(camera.transform.position,board.position);
+                enamel.SetVector("_Depth",new Vector4(1/scale,distance/scale,chapter==1?.31f:.15f,0));
+            }
             sky.position=camera.transform.position;
+            Weather(time);
             enamel.SetFloat("_Breeze", time);
             whaleSkin.SetFloat("_Breeze", time);
-            sky.rotation=Quaternion.Euler((UnityEngine.XR.XRSettings.isDeviceActive && BillboardText.OverrideCamera == null)?0:16,0,0);
-            float a=time*.063f-.21f;
-            whale.localPosition=new Vector3(Mathf.Sin(a)*7,-1.65f+.13f*Mathf.Sin(2*a),Mathf.Cos(a)*7);
+
+            float a=time*.053f-.74f;
+            whale.localPosition=new Vector3(Mathf.Sin(a)*15,.94f+.51f*Mathf.Sin(2*a),Mathf.Cos(a)*15);
             whale.localRotation=Quaternion.Euler(0,a*Mathf.Rad2Deg,6*Mathf.Cos(4*a));
         }
         public Transform Part(string name,Transform parent,Vector3 at,float size,float yaw=0)
@@ -159,9 +315,6 @@ namespace Skyrelay
             string name=fort?"Citadel":t.Kind==TowerKind.Tower?"Mill":
                 t.Kind==TowerKind.Beacon?"Orrery":t.Kind==TowerKind.Factory?"Foundry":"Bastion";
             var keep=Part(name,root,Vector3.up*.048f,r*(fort?.69f:.8f));
-            if(name=="Mill") Part("Sails",keep,new Vector3(0,1.044f,-.525f),1);
-            if(name=="Foundry") Part("Flywheel",keep,new Vector3(0,.605f,-.47f),1);
-            if(name=="Orrery") Part("Polaris",keep,Vector3.up*1.17f,1);
             for(int i=0;i<(fort?4:1);i++)
             {
                 float angle=(i%2==0?1:-1)*(i<2?1.34f:2.27f);
@@ -187,11 +340,14 @@ namespace Skyrelay
         }
         public void Dispose()
         {
-            foreach(var mesh in meshes.Values) UnityEngine.Object.Destroy(mesh);
-            foreach(var mat in skies) UnityEngine.Object.Destroy(mat);
-            UnityEngine.Object.Destroy(enamel);
-            UnityEngine.Object.Destroy(whaleSkin);
-            UnityEngine.Object.Destroy(water);
+            rain?.Dispose();
+            cumulus?.Dispose();
+            banks?.Dispose();
+            foreach(var mesh in meshes.Values) Deck.Release(mesh);
+            foreach(var mat in skies) Deck.Release(mat);
+            Deck.Release(enamel);
+            Deck.Release(whaleSkin);
+            Deck.Release(water);
         }
     }
 }

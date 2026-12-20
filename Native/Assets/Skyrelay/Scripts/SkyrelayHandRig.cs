@@ -4,6 +4,50 @@ using UnityEngine.XR.Hands;
 
 namespace Skyrelay
 {
+    public sealed partial class SkyrelayGame
+    {
+        const string SkinKey = "Skyrelay.HandSkin.v1";
+        static readonly string[] SkinNames = { "白瓷舰长", "碧海星使", "赤焰龙骑" };
+        int skin;
+        Transform samples;
+        SkyrelayHandRig sampleLeft, sampleRight;
+
+        void SetSkin(int index, bool persist)
+        {
+            skin = index >= 0 && index < SkinNames.Length ? index : 0;
+            leftHand.Rig.ApplySkin(skin);
+            rightHand.Rig.ApplySkin(skin);
+            sampleLeft?.ApplySkin(skin);
+            sampleRight?.ApplySkin(skin);
+            if (!persist) return;
+            PlayerPrefs.SetInt(SkinKey, skin);
+            PlayerPrefs.Save();
+        }
+
+        void OpenSkins()
+        {
+            page = ChartPage.Skins;
+            if (samples) return;
+            // Inert board models, independent of the tracked hands and their hit testing.
+            samples = new GameObject("Glove display").transform;
+            SkyrelayHandRig Display(bool right)
+            {
+                var rig = new SkyrelayHandRig(samples, right ? "Right sample" : "Left sample", Mint);
+                float sign = right ? 1 : -1;
+                rig.ApplySkin(skin);
+                rig.UpdateFromSyntheticPose(right, new Vector3(sign * .049f, 0, .054f),
+                    Quaternion.Euler(0, -sign * 14, 0), .08f, false, false, Mint, Mint, Honey);
+                return rig;
+            }
+            sampleLeft = Display(false);
+            sampleRight = Display(true);
+            samples.SetParent(menuRoot, false);
+            samples.localPosition = new Vector3(0, .45f, -.15f);
+            samples.localRotation = Quaternion.Euler(-42, 0, 0);
+            samples.localScale = Vector3.one * 27;
+        }
+    }
+
     // Lightweight, Enamel-shaded 26-joint articulated 3D hand visual for Giant Mode.
     // Driven directly by XRHandSubsystem joints on PICO OpenXR with zero external texture dependencies.
     sealed class SkyrelayHandRig : IDisposable
@@ -47,7 +91,7 @@ namespace Skyrelay
         readonly GameObject root;
         readonly Transform[] jointNodes = new Transform[JointCount];
         readonly Transform[] boneNodes = new Transform[Bones.Length];
-        readonly Transform palmPlate, wristCuff, thumbGlow, indexGlow;
+        readonly Transform palmPlate, wristCuff, thumbGlow, indexGlow, compass, wings;
         readonly Material enamelSkin, enamelCuff, tipGlowMat, pinchGlowMat;
         readonly Mesh jointMesh, boneMesh, palmMesh, cuffMesh;
         readonly Vector3[] worldJoints = new Vector3[JointCount];
@@ -77,14 +121,11 @@ namespace Skyrelay
             tipGlowMat = Visuals.Unlit(accent);
             pinchGlowMat = Visuals.Unlit(accent);
 
-            // Warm sunlit porcelain-ivory hand skin + deep royal commander cuff for contrast over both sky and rock.
-            Color skinBase = new Color(0.96f, 0.90f, 0.80f);
-            Color cuffBase = new Color(0.11f, 0.36f, 0.78f);
-
-            jointMesh = ColoredPrimitive(PrimitiveType.Sphere, skinBase);
-            boneMesh = ColoredPrimitive(PrimitiveType.Cylinder, skinBase);
-            palmMesh = ColoredPrimitive(PrimitiveType.Sphere, skinBase);
-            cuffMesh = ColoredPrimitive(PrimitiveType.Sphere, cuffBase);
+            // Shared by all segments of one rig. Recolour only on outfit changes.
+            jointMesh = ClonePrimitive(PrimitiveType.Sphere);
+            boneMesh = ClonePrimitive(PrimitiveType.Cylinder);
+            palmMesh = ClonePrimitive(PrimitiveType.Sphere);
+            cuffMesh = ClonePrimitive(PrimitiveType.Sphere);
 
             for (int i = 0; i < JointCount; i++)
             {
@@ -106,6 +147,24 @@ namespace Skyrelay
             RemoveCollider(indexGlow);
             indexGlow.gameObject.SetActive(false);
 
+            compass = new GameObject("Tide star").transform;
+            wings = new GameObject("Dragon scales").transform;
+            compass.SetParent(palmPlate, false);
+            wings.SetParent(palmPlate, false);
+            // Mirror the enamel inlay through the palm for either hand's joint winding.
+            for (int i = 0; i < 4; i++)
+            {
+                var ray = Visuals.MeshObject("Point", cuffMesh, compass, Vector3.zero,
+                    new Vector3(.14f, 2.08f, i % 2 == 0 ? .88f : .56f), enamelCuff);
+                ray.transform.localRotation = Quaternion.Euler(0, i * 45, 0);
+            }
+            for (int i = -1; i <= 1; i++)
+            {
+                var fin = Visuals.MeshObject("Scale", cuffMesh, wings,
+                    new Vector3(.19f * i, 0, -.04f * Mathf.Abs(i)),
+                    new Vector3(.16f, 1.87f, i == 0 ? .86f : .59f), enamelCuff);
+                fin.transform.localRotation = Quaternion.Euler(0, i * 24, 0);
+            }
             root.SetActive(false);
         }
 
@@ -117,19 +176,46 @@ namespace Skyrelay
             else UnityEngine.Object.DestroyImmediate(c);
         }
 
-        static Mesh ColoredPrimitive(PrimitiveType type, Color linearOrSrgb)
+        public void ApplySkin(int skin)
+        {
+            Color baseColor = skin switch
+            {
+                1 => new Color(.06f, .54f, .64f),
+                2 => new Color(.74f, .16f, .12f),
+                _ => new Color(.96f, .90f, .80f)
+            };
+            Color trim = skin switch
+            {
+                1 => new Color(.63f, 1, .93f),
+                2 => new Color(1, .70f, .14f),
+                _ => new Color(.11f, .36f, .78f)
+            };
+            Tint(jointMesh, baseColor);
+            Tint(boneMesh, baseColor);
+            Tint(palmMesh, baseColor);
+            Tint(cuffMesh, trim);
+            compass.gameObject.SetActive(skin == 1);
+            wings.gameObject.SetActive(skin == 2);
+            foreach (int index in new[] { 7, 12, 17, 22 })
+                jointNodes[index].GetComponent<MeshFilter>().sharedMesh = skin == 0 ? jointMesh : cuffMesh;
+        }
+
+        static Mesh ClonePrimitive(PrimitiveType type)
         {
             var tmp = GameObject.CreatePrimitive(type);
             var src = tmp.GetComponent<MeshFilter>().sharedMesh;
             var mesh = UnityEngine.Object.Instantiate(src);
-            var cols = new Color[mesh.vertexCount];
-            Color c = linearOrSrgb.linear;
-            for (int i = 0; i < cols.Length; i++) cols[i] = c;
-            mesh.colors = cols;
-            mesh.UploadMeshData(true);
+
             if (Application.isPlaying) UnityEngine.Object.Destroy(tmp);
             else UnityEngine.Object.DestroyImmediate(tmp);
             return mesh;
+        }
+
+        static void Tint(Mesh mesh, Color shade)
+        {
+            var colors = new Color[mesh.vertexCount];
+            Array.Fill(colors, shade.linear);
+            mesh.colors = colors;
         }
 
         public void SetVisible(bool visible)

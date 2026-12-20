@@ -101,20 +101,9 @@ namespace Skyrelay.EditorTools
                         voyage.Dye(flag, tower.Owner, true);
                     }
 
-                    // Give rotor/crystal an attractive static pose matching real in-game look.
-                    if (keep.childCount > 0)
-                    {
-                        Transform rotor = keep.GetChild(0);
-                        if (tower.Kind == TowerKind.Beacon)
-                        {
-                            rotor.localRotation = Quaternion.Euler(0f, 32f, 0f);
-                            rotor.localPosition = Vector3.up * 1.19f;
-                        }
-                        else if (keep.name == "Mill")
-                        {
-                            rotor.localRotation = Quaternion.Euler(0f, 0f, 42f);
-                        }
-                    }
+                    var motion = new SettlementMotion(voyage, keep, tower.Index);
+                    motion.Dye(voyage,tower.Owner);
+                    motion.Draw(.68f);
 
                     // Frame the 3D mesh tightly and symmetrically inside the square canvas.
                     cam.fieldOfView = c.FovDeg;

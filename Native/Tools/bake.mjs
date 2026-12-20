@@ -1,16 +1,36 @@
 // Run with Node 22+ alongside the WebXR checkout. No browser is needed by Unity.
 import {createRequire} from 'node:module'
-import {writeFileSync} from 'node:fs'
+import {writeFileSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
-const web=fileURLToPath(new URL('../../skyrelay-vibelab/',import.meta.url))
+const web=fileURLToPath(new URL('../../../skyrelay-vibelab/',import.meta.url))
 const out=fileURLToPath(new URL('../Assets/Skyrelay/Resources/',import.meta.url))
+const skyOnly=process.argv.includes('--sky')
+const portOnly=process.argv.includes('--port')
 const require=createRequire(web+'package.json')
 const {chromium}=require('playwright-core')
 const {createServer}=await import(require.resolve('vite'))
-const server=await createServer({root:web,server:{host:'127.0.0.1',watch:null,hmr:false},
+const server=await createServer({root:web,cacheDir:fileURLToPath(new URL('../../build/skyrelay-vite/',import.meta.url)),server:{host:'127.0.0.1',watch:null,hmr:false},
   plugins:[{name:'bake',transform(code,id){
     // Use a fixed tangent plane per cloud so cubemap edges agree.
-    if(id.endsWith('/horizon.js'))return code.replace('center.xy+=position.xy*size*length(modelMatrix[0].xyz);',`
+    if(id.endsWith('/voyage.js'))return code
+      .replace('gate.scale.setScalar(portrait ? .64 : 1)','gate.scale.setScalar(.43)')
+      .replace('pose.scale.setScalar(i===0?1.2:.92)','pose.scale.setScalar(i===0?.54:.39)')
+      .replace('weather(region)','weather(0)') // Rain moves in the native scene.
+    if(id.endsWith('/horizon.js'))return code
+      // A shallow horizon, smaller ranges and more aerial perspective for the level tabletop.
+      .replace('const pitch=xr ? .22','const pitch=xr ? .116')
+      .replace('xr ? .32','xr ? .112')
+      .replace('*.7854','*.373')
+      .replace('position.x+sector','2.*position.x+sector')
+      .replace('.59:.26','.74:.54')
+      .replace('.77 : .92','.63 : .72')
+      .replace('balloon.scale.setScalar(.69)','balloon.scale.setScalar(.33)')
+      .replace('high?54:low?26:34','high?67:low?39:45')
+      .replace('material,86','material,144')
+      .replace('i>=51','i>=73')
+      .replace('-.66+s*.28','-.77+s*.42')
+      .replace('-.22+s*.125','-.26+s*.117')
+      .replace('center.xy+=position.xy*size*length(modelMatrix[0].xyz);',`
       vec3 right=vec3(cos(a),0.,sin(a));
       vec3 up=normalize(cross(right,point));
       center=modelViewMatrix*vec4(point+right*position.x*size.x+up*position.y*size.y,1.);
@@ -28,7 +48,8 @@ try {
   await page.goto(server.resolvedUrls.local[0]+'?harbor=1')
   await page.waitForFunction(()=>window.kit)
   await page.waitForTimeout(700)
-  await page.screenshot({path:fileURLToPath(new URL('../Web-reference.png',import.meta.url))})
+  if(!skyOnly){
+  if(!portOnly)await page.screenshot({path:fileURLToPath(new URL('../Web-reference.png',import.meta.url))})
   const {meshes,maps}=await page.evaluate(async()=>{
     const {T,parts,drift,stage,Match,chapterFor}=kit
     const {names}=await import('/campaign.js')
@@ -75,7 +96,22 @@ try {
     }
     for(const [name,obj] of Object.entries(parts))bake(name,obj)
     bake('Whale',drift.whale)
-    const port=stage.towers[5].land
+    // Keep the moving parts out of the static harbor. Reuse the original local ship pivot.
+    const {land:port,port:{hits:[body,ship]}}=stage.towers[5]
+    port.traverse(o=>{
+      if(o.isInstancedMesh && (o.name==='Villager'||o.name==='Steward'))o.visible=false
+      if(o.repaint && o!==body && o!==ship)o.visible=false // Unity supplies its own standard.
+    })
+    for(const obj of [body,ship]) {
+      obj.repaint(0x1260df,0x46baff)
+      const c=obj.geometry.attributes.color
+      for(let i=0;i<c.count;i++){
+        const color=new T.Color().fromBufferAttribute(c,i).getHex()
+        if(color===0x1260df||color===0x46baff)c.setXYZ(i,color===0x1260df?2:3,0,0)
+      }
+    }
+    bake('Ferry',ship,true)
+    ship.visible=false
     bake('Windport',port)
     for(const [index,name] of [[0,'Island'],[1,'Islet']]){
       const {land,keep}=stage.towers[index]
@@ -84,9 +120,19 @@ try {
     }
     return {meshes,maps}
   })
-  writeFileSync(out+'Voyage.json',JSON.stringify({maps}))
+  if(!portOnly)writeFileSync(out+'Voyage.json',JSON.stringify({maps}))
   const blocks=[]
+  if(portOnly) {
+    const pack=readFileSync(out+'Isles.bytes')
+    for(let i=0;i<pack.length;){
+      const start=i, size=pack[i++], name=pack.toString('utf8',i,i+size)
+      i+=size
+      i+=4+24*pack.readInt32LE(i)
+      if(name!=='Windport' && name!=='Ferry')blocks.push(pack.subarray(start,i))
+    }
+  }
   for(const [name,values] of Object.entries(meshes)){
+    if(portOnly && name!=='Windport' && name!=='Ferry')continue
     if(!values.length)continue
     const header=Buffer.alloc(5+name.length)
     header.writeUInt8(name.length)
@@ -96,15 +142,16 @@ try {
     console.log(name,values.length/18)
   }
   writeFileSync(out+'Isles.bytes',Buffer.concat(blocks))
+  }
   // Capture the distant atmosphere alone. All nearby objects stay stereoscopic.
-  for(let region=0;region<5;region++){
+  for(let region=0;!portOnly&&region<5;region++){
     const faces=await page.evaluate(region=>{
       const {T,drift,backdrop,renderer,camera}=kit
       renderer.setAnimationLoop(null)
       renderer.setSize(1536,1536)
       const eye=new T.PerspectiveCamera(90,1,.025,180)
       drift.change(region,0)
-      drift.update(4,camera,false,0,region===0?'day':'')
+      drift.update(4,camera,true,0,region===0?'day':'')
       drift.whale.visible=false
       return [[0,0,-1],[1,0,0],[0,0,1],[-1,0,0],[0,1,0],[0,-1,0]].map(([x,y,z])=>{
         eye.up.set(0,y?0:1,y)

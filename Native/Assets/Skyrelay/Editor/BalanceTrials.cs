@@ -126,7 +126,7 @@ namespace Skyrelay.EditorTools
                     for (int step=0; step*.1f<capture; step++)
                     {
                         var trial = Setup();
-                        (side==1 ? trial.PlayerHand : trial.EnemyHand).Add(CardKind.IronWall);
+                        GiveCard(trial, side, CardKind.IronWall);
                         Require(trial.Send(0,3,3-side));
                         trial.Tick(step*.1f);
                         if (wall ? !trial.CastCard(side,0,3) : !trial.Send(1,3,side)) continue;
@@ -137,6 +137,12 @@ namespace Skyrelay.EditorTools
                 }
                 log.WriteLine(FormattableString.Invariant($"{side},{interval:F2},{p.Duration:F2},{contact:F2},{capture-contact:F2},{capture:F2},{before-8},{after-before},{Last(false):F1},{Last(true):F1}"));
             }
+        }
+
+        static void GiveCard(MatchModel m, int side, CardKind card)
+        {
+            var deal = new[] { card };
+            m.TestSetHands(side == 1 ? deal : null, side == 1 ? null : deal, 999f);
         }
 
         static MatchModel Arena(int map)
@@ -216,7 +222,7 @@ namespace Skyrelay.EditorTools
                 m.Towers[2].Units=rng.Next(22,45);
             }
             var hand=side==1?m.PlayerHand:m.EnemyHand;
-            hand.Add(card);
+            GiveCard(m, side, card);
             bool global=CardCatalog.Get(card).Target==CardTargetMode.Global;
             if(stress)
             {
@@ -242,13 +248,23 @@ namespace Skyrelay.EditorTools
             log.WriteLine(FormattableString.Invariant($"{scenario},{seed},{side},2,{timing},{(sign>0?1:0)},{m.Time-10:F2},{sign*t.Units},{1-hand.Count},0"));
         }
 
-        static void Campaign(StreamWriter log,int seed,int map,string policy)
+        // Changing the deal seed no longer varies the early campaign. Vary order cadence instead.
+        public static void Opening()
+        {
+            using var log = File.CreateText(Environment.GetEnvironmentVariable("SIM_OUTPUT"));
+            log.WriteLine("case,intervalTenths,side,map,variant,result,seconds,margin,cast,enemyCast");
+            for (int map = 0; map < MatchModel.FirstCardMission; map++)
+                for (int ticks = 15; ticks <= 27; ticks++)
+                    Campaign(log, ticks * 2, map, "none", ticks * .2f);
+        }
+
+        static void Campaign(StreamWriter log,int seed,int map,string policy,float interval = 0)
         {
             var rng=new System.Random(seed*100+map);
             var m=new MatchModel(map);
             CardKind[] Deal(int count)=>CardCatalog.All.OrderBy(_=>rng.Next()).Take(count).ToArray();
-            int enemy=m.EnemyHand.Count;
-            m.TestSetHands(Deal(3),Deal(enemy));
+            int player=m.PlayerHand.Count, enemy=m.EnemyHand.Count;
+            m.TestSetHands(Deal(player),Deal(enemy));
             float next=0,cast=0;
             int limit = int.Parse(Environment.GetEnvironmentVariable("SIM_SECONDS") ?? "180") * 5;
             for(int tick=0; tick<limit && m.State!=MatchState.Won && m.State!=MatchState.Lost;tick++)
@@ -257,7 +273,7 @@ namespace Skyrelay.EditorTools
                 if(now>=next)
                 {
                     Think.Invoke(m,new object[]{1});
-                    next=now+Math.Max(2.2f,4.5f-map*.1f);
+                    next=now+(interval > 0 ? interval : Math.Max(2.2f,4.5f-map*.1f));
                 }
                 if(policy!="none" && now>=cast && m.PlayerHand.Count>0)
                 {
@@ -276,7 +292,7 @@ namespace Skyrelay.EditorTools
                 }
                 m.Tick(.2f);
             }
-            log.WriteLine(FormattableString.Invariant($"campaign,{seed},1,{map},{policy},{m.State},{m.Time:F1},0,{3-m.PlayerHand.Count},{enemy-m.EnemyHand.Count}"));
+            log.WriteLine(FormattableString.Invariant($"campaign,{seed},1,{map},{policy},{m.State},{m.Time:F1},0,{player-m.PlayerHand.Count},{enemy-m.EnemyHand.Count}"));
         }
     }
 }

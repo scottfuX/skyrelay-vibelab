@@ -36,7 +36,30 @@ namespace Skyrelay
         public string Title;        // 2-char badge title
         public string ShortHint;    // 4-char card face hint
         public string BannerName;   // 4-char dramatic broadcast name
-        public string Tooltip;      // Full status bar hint
+        public string TargetHint => Target switch
+        {
+            CardTargetMode.FriendlyTower => "拖到己方塔",
+            CardTargetMode.EnemyTower => "拖到敌塔",
+            CardTargetMode.EnemyOrNeutralTower => "拖到敌塔或白塔",
+            _ => "拖入沙盘中央"
+        };
+
+        public string Tooltip
+        {
+            get
+            {
+                var c = SkyrelayBalance.Current;
+                return Kind switch
+                {
+                    CardKind.Conscript => $"出兵前拖到己方塔 · 立即+{c.ConscriptUnits}人，可超上限",
+                    CardKind.ForcedMarch => $"进军时拖入场中 · 我军速度x{c.ForcedMarchSpeedMultiplier:0.##} 持续{c.ForcedMarchDuration:0.##}秒",
+                    CardKind.IronWall => $"围攻结算前拖到己塔 · 减伤{c.IronWallDamageReduction:0%} 产速x{c.IronWallGrowthMultiplier:0.##} 共{c.IronWallDuration:0.##}秒",
+                    CardKind.Skyfire => $"攻城前拖到敌塔或白塔 · 伤{c.SkyfireDamageRatio:0%} 至少{c.SkyfireMinDamage}人，波及敌队",
+                    CardKind.FrostSeal => $"敌出兵前拖到敌塔 · 停产禁派{c.FrostSealDuration:0.##}秒",
+                    _ => $"敌军在途拖入场中 · 敌速x{c.ThunderstormEnemySpeedMultiplier:0.##} 我速x{c.ThunderstormFriendlySpeedMultiplier:0.##} 共{c.ThunderstormDuration:0.##}秒"
+                };
+            }
+        }
         public Color Accent;
     }
 
@@ -47,7 +70,7 @@ namespace Skyrelay
         public int TargetTower;
         public Vector3 BoardPosition;
         public int RemainingCards;
-        public int PrimaryValue;
+        public int PrimaryValue, FlightLoss;
     }
 
     public static class CardCatalog
@@ -65,38 +88,32 @@ namespace Skyrelay
         {
             CardKind.Conscript => new CardSpec {
                 Kind = kind, Category = CardCategory.Decree, Target = CardTargetMode.FriendlyTower,
-                Title = "征兵", ShortHint = "紧急增兵", BannerName = "紧急征兵",
-                Tooltip = "国策 · 拖至己方蓝塔松开，立刻征召精锐增兵",
+                Title = "征兵", ShortHint = "己塔增兵", BannerName = "紧急征兵",
                 Accent = new Color(0.98f, 0.78f, 0.24f)
             },
             CardKind.ForcedMarch => new CardSpec {
                 Kind = kind, Category = CardCategory.Decree, Target = CardTargetMode.Global,
-                Title = "急行", ShortHint = "全军加速", BannerName = "疾风急行",
-                Tooltip = "国策 · 拖进战场松开，己方全军行军大幅加速",
+                Title = "急行", ShortHint = "我军加速", BannerName = "疾风急行",
                 Accent = new Color(0.24f, 0.88f, 0.72f)
             },
             CardKind.IronWall => new CardSpec {
                 Kind = kind, Category = CardCategory.Decree, Target = CardTargetMode.FriendlyTower,
-                Title = "铁壁", ShortHint = "固守减伤", BannerName = "金城铁壁",
-                Tooltip = "国策 · 拖至己方蓝塔松开，城防光罩减伤并提速产兵",
+                Title = "铁壁", ShortHint = "己塔减伤", BannerName = "金城铁壁",
                 Accent = new Color(0.94f, 0.68f, 0.20f)
             },
             CardKind.Skyfire => new CardSpec {
                 Kind = kind, Category = CardCategory.Celestial, Target = CardTargetMode.EnemyOrNeutralTower,
-                Title = "天火", ShortHint = "重创敌城", BannerName = "烈焰天火",
-                Tooltip = "天象 · 拖至敌方或中立塔松开，陨石轰塔并焚毁周边敌军",
+                Title = "天火", ShortHint = "轰击守军", BannerName = "烈焰天火",
                 Accent = new Color(1.00f, 0.36f, 0.14f)
             },
             CardKind.FrostSeal => new CardSpec {
                 Kind = kind, Category = CardCategory.Celestial, Target = CardTargetMode.EnemyTower,
-                Title = "冰封", ShortHint = "冻塔停产", BannerName = "凛冬冰封",
-                Tooltip = "天象 · 拖至敌方塔松开，冰封城池停产并禁止出兵",
+                Title = "冰封", ShortHint = "敌塔停产", BannerName = "凛冬冰封",
                 Accent = new Color(0.36f, 0.86f, 1.00f)
             },
             _ => new CardSpec {
                 Kind = CardKind.Thunderstorm, Category = CardCategory.Celestial, Target = CardTargetMode.Global,
-                Title = "雷暴", ShortHint = "敌军减速", BannerName = "云海雷暴",
-                Tooltip = "天象 · 拖进战场松开，雷云令敌军减速并承受雷击减员",
+                Title = "雷暴", ShortHint = "全场雷击", BannerName = "云海雷暴",
                 Accent = new Color(0.66f, 0.48f, 1.00f)
             }
         };
@@ -115,6 +132,7 @@ namespace Skyrelay
         public event Action<CardCastEvent> CardCast;
         public event Action<Vector3, int> LightningStrike;
 
+        public bool CardsEnabled { get; private set; }
         public int EnemyCardsRemaining => EnemyHand.Count;
         public bool IsForcedMarchActive(int side) => side >= 0 && side < ForcedMarchUntil.Length && ForcedMarchUntil[side] > Time;
         public bool IsThunderstormActive(int side) => side >= 0 && side < ThunderstormUntil.Length && ThunderstormUntil[side] > Time;
@@ -131,7 +149,7 @@ namespace Skyrelay
             PlayerHand.Clear();
             EnemyHand.Clear();
             DrawUnique(PlayerHand, Mathf.Clamp(cfg.PlayerCardsPerMatch, 0, CardCatalog.All.Length));
-            int enemyCount = (!Conquest || Mission == 1) ? 0 : Mathf.Clamp(cfg.EnemyCardsPerMatch, 0, CardCatalog.All.Length);
+            int enemyCount = !Conquest ? 0 : Mathf.Clamp(cfg.EnemyCardsPerMatch, 0, CardCatalog.All.Length);
             DrawUnique(EnemyHand, enemyCount);
             enemyCardTime = cfg.InitialDelay(DifficultyLevel);
             Array.Clear(ForcedMarchUntil, 0, ForcedMarchUntil.Length);
@@ -157,6 +175,11 @@ namespace Skyrelay
 
         public void TestSetHands(CardKind[] playerCards, CardKind[] enemyCards, float initialEnemyDelay = -1f)
         {
+#if UNITY_EDITOR
+            // Numerical fixtures use small early maps to isolate card mechanics.
+            if (playerCards?.Length > 0 || enemyCards?.Length > 0) CardsEnabled = true;
+#endif
+            if (!CardsEnabled) return;
             PlayerHand.Clear();
             if (playerCards != null) PlayerHand.AddRange(playerCards);
             EnemyHand.Clear();
@@ -179,9 +202,46 @@ namespace Skyrelay
             };
         }
 
+        public int RecruitGain(TowerState t)
+        {
+            var cfg = SkyrelayBalance.Current;
+            int cap = Mathf.Max(t.MaxUnits + cfg.ConscriptOverflowCap, t.Units + cfg.ConscriptUnits);
+            return Mathf.Min(cap, t.Units + cfg.ConscriptUnits) - t.Units;
+        }
+
+        public int FireLoss(TowerState t)
+        {
+            var cfg = SkyrelayBalance.Current;
+            return Math.Min(t.Units, Mathf.Max(cfg.SkyfireMinDamage, Mathf.CeilToInt(t.Units * cfg.SkyfireDamageRatio)));
+        }
+
+        public int FireSplash(TowerState t, int side) => Splash(t, side, false);
+
+        int Splash(TowerState t, int side, bool apply)
+        {
+            var cfg = SkyrelayBalance.Current;
+            int lost = 0;
+            float rSq = cfg.SkyfireAoeRadius * cfg.SkyfireAoeRadius;
+            for (int i = Flights.Count - 1; i >= 0; i--)
+            {
+                var f = Flights[i];
+                if (f.Side == side || f.Arrived) continue;
+                Vector2 fp = new Vector2(f.Position.x, f.Position.z);
+                if ((fp - t.Position).sqrMagnitude > rSq) continue;
+                int damage = Math.Min(f.Units, Mathf.Max(cfg.SkyfireFlightMinDamage, Mathf.CeilToInt(f.Units * cfg.SkyfireFlightDamageRatio)));
+                lost += damage;
+                if (!apply) continue;
+                f.Units -= damage;
+                if (f.Units <= 0) Flights.RemoveAt(i);
+            }
+            return lost;
+        }
+
+        public event Action<int, int> StormDamage;
+
         public bool CastCard(int side, int handSlot, int targetTower = -1)
         {
-            if (State != MatchState.Ready && State != MatchState.Playing) return false;
+            if (!CardsEnabled || (State != MatchState.Ready && State != MatchState.Playing)) return false;
             var hand = side == PlayerSide ? PlayerHand : EnemyHand;
             if (handSlot < 0 || handSlot >= hand.Count) return false;
             CardKind card = hand[handSlot];
@@ -193,17 +253,15 @@ namespace Skyrelay
             hand.RemoveAt(handSlot);
 
             Vector3 effectPos = Vector3.zero;
-            int primaryValue = 0;
+            int primaryValue = 0, flightLoss = 0;
 
             switch (card)
             {
                 case CardKind.Conscript:
                 {
                     var t = Towers[targetTower];
-                    int cap = Mathf.Max(t.MaxUnits + cfg.ConscriptOverflowCap, t.Units + cfg.ConscriptUnits);
-                    int before = t.Units;
-                    t.Units = Mathf.Min(cap, t.Units + cfg.ConscriptUnits);
-                    primaryValue = t.Units - before;
+                    primaryValue = RecruitGain(t);
+                    t.Units += primaryValue;
                     effectPos = GroundPosition(t);
                     Impact?.Invoke(effectPos, side, ImpactKind.Aid);
                     TowerImpact?.Invoke(targetTower, side, ImpactKind.Aid);
@@ -229,22 +287,10 @@ namespace Skyrelay
                 case CardKind.Skyfire:
                 {
                     var t = Towers[targetTower];
-                    int towerDmg = Mathf.Max(cfg.SkyfireMinDamage, Mathf.CeilToInt(t.Units * cfg.SkyfireDamageRatio));
-                    int before = t.Units;
-                    t.Units = Mathf.Max(0, t.Units - towerDmg);
-                    primaryValue = before - t.Units;
+                    primaryValue = FireLoss(t);
+                    t.Units -= primaryValue;
                     effectPos = GroundPosition(t);
-                    float rSq = cfg.SkyfireAoeRadius * cfg.SkyfireAoeRadius;
-                    for (int i = Flights.Count - 1; i >= 0; i--)
-                    {
-                        var f = Flights[i];
-                        if (f.Side == side || f.Arrived) continue;
-                        Vector2 fp = new Vector2(f.Position.x, f.Position.z);
-                        if ((fp - t.Position).sqrMagnitude > rSq) continue;
-                        int fdmg = Mathf.Max(cfg.SkyfireFlightMinDamage, Mathf.CeilToInt(f.Units * cfg.SkyfireFlightDamageRatio));
-                        f.Units = Math.Max(0, f.Units - fdmg);
-                        if (f.Units <= 0) Flights.RemoveAt(i);
-                    }
+                    flightLoss = Splash(t, side, true);
                     Impact?.Invoke(effectPos, side, ImpactKind.Capture);
                     TowerImpact?.Invoke(targetTower, side, ImpactKind.Contact);
                     break;
@@ -278,7 +324,7 @@ namespace Skyrelay
                 TargetTower = targetTower,
                 BoardPosition = effectPos,
                 RemainingCards = hand.Count,
-                PrimaryValue = primaryValue
+                PrimaryValue = primaryValue, FlightLoss = flightLoss
             });
             return true;
         }
@@ -292,18 +338,20 @@ namespace Skyrelay
                 if (ThunderstormUntil[caster] <= Time) continue;
                 if (Time < thunderstormNextTick[caster]) continue;
                 thunderstormNextTick[caster] = Time + Mathf.Max(0.25f, cfg.ThunderstormTickInterval);
-                bool struck = false;
+                int lost = 0;
                 for (int i = Flights.Count - 1; i >= 0; i--)
                 {
                     var f = Flights[i];
                     if (f.Side == caster || !f.Airborne || f.Arrived) continue;
+                    lost += Math.Min(f.Units, cfg.ThunderstormFlightTickDamage);
                     f.Units = Math.Max(0, f.Units - cfg.ThunderstormFlightTickDamage);
                     LightningStrike?.Invoke(f.Position, caster);
                     Impact?.Invoke(f.Position, caster, ImpactKind.Contact);
-                    struck = true;
+
                     if (f.Units <= 0) Flights.RemoveAt(i);
                 }
-                if (!struck)
+                if (lost > 0) StormDamage?.Invoke(caster, lost);
+                else
                 {
                     // Ambient lightning bolt over battlefield center so the storm feels alive.
                     LightningStrike?.Invoke(new Vector3(Mathf.Sin(Time * 3.7f) * 2.4f, 0.9f, Mathf.Cos(Time * 2.9f) * 1.8f), caster);

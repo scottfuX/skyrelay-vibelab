@@ -27,13 +27,17 @@ namespace Skyrelay
         sealed class TowerView
         {
             public GameObject Root;
-            public Transform Keep, Rotor, Flag, Compass;
+            public Transform Keep, Flag, Compass;
+            public SettlementMotion Motion;
             public Vector3 BaseKeepScale, BaseFlagScale;
             public int Owner = -1;
             public int DisplayedUnits = -1;
             public MeshFilter Plate, SignalPlate;
             public readonly MeshFilter[] Charges = new MeshFilter[MatchModel.DispatchLimit];
-            public Transform Countdown;
+            public MeshFilter Countdown;
+            public string Role, Receipt;
+            public float ReceiptUntil;
+            public int Produced;
             public BillboardText Units, Signal;
             public Rect PinBounds, SignalBounds;
             public float ScreenScale;
@@ -145,7 +149,10 @@ namespace Skyrelay
         const float GiantBoardScale = 0.051f;
         const float GiantForwardMeters = 0.505f;
         const float GiantDropMeters = 0.38f;
-        const float GiantTiltDegrees = 0f;
+        // All faces are authored in tabletop coordinates. Only tracking devices and sky use the live eye.
+        Quaternion ReadingAngle => Quaternion.Euler(giantTabletop ? 37f : 38f, 0, 0);
+        Quaternion TrayAngle => giantTabletop ? Quaternion.Euler(63f, 0, 0) : ReadingAngle;
+        bool RequiresTracking => Application.platform == RuntimePlatform.Android || XRSettings.isDeviceActive;
         const float MinBoardScale = 0.036f;
         const float MaxBoardScale = 0.125f;
         const float RayDistance = 4f;
@@ -162,13 +169,11 @@ namespace Skyrelay
         bool OpticalActive => (leftHand != null && leftHand.Optical) || (rightHand != null && rightHand.Optical);
         bool giantTabletop;
         bool xrBoardCentered;
-        bool userMovedBoard;
         int xrPoseStableFrames;
         float xrPoseWaitElapsed;
-        float xrSessionElapsed;
+        float xrStartYaw;
         Vector3 xrLastHeadPos;
         float xrLastCamOffsetY;
-        Vector3 xrCenteredHeadPos;
         bool xrOriginEventsBound;
         readonly List<XRInputSubsystem> xrInputSubsystems = new List<XRInputSubsystem>();
         int lastActionFrame = -1;
@@ -270,30 +275,29 @@ namespace Skyrelay
 
         void OnTrackingOriginUpdated(XRInputSubsystem subsystem)
         {
-            if (!XRSettings.isDeviceActive || autoDemoEnabled || userMovedBoard) return;
+            if (subsystem.running && RequiresTracking) RequestAlignment();
+        }
+
+        // Focus changes, level transitions and ordinary head movement never request placement.
+        void RequestAlignment()
+        {
             xrBoardCentered = false;
             xrPoseStableFrames = 0;
-            xrPoseWaitElapsed = 0f;
-        }
-
-        void OnApplicationFocus(bool hasFocus)
-        {
-            if (hasFocus && XRSettings.isDeviceActive && !autoDemoEnabled && !userMovedBoard && (match == null || match.Orders == 0))
+            xrPoseWaitElapsed = 0;
+            grabbing = false;
+            ClearSelection();
+            foreach (var h in new[] { leftHand, rightHand })
             {
-                xrBoardCentered = false;
-                xrPoseStableFrames = 0;
-                xrPoseWaitElapsed = 0f;
+                CancelHeldCard(h, false);
+                h.Rig.SetVisible(false);
+                h.Beam.gameObject.SetActive(false);
+                h.Tip.SetActive(false);
+                h.PinchOrb.SetActive(false);
+                h.OpticalPoseSeeded = h.Armed = h.Trigger = h.EmptyPinch = false;
+                h.PressSource = -1;
+                h.SwitchGuardUntil = InputNow + ModeSwitchGuardSeconds;
             }
-        }
-
-        void OnApplicationPause(bool pauseStatus)
-        {
-            if (!pauseStatus && XRSettings.isDeviceActive && !autoDemoEnabled && !userMovedBoard && (match == null || match.Orders == 0))
-            {
-                xrBoardCentered = false;
-                xrPoseStableFrames = 0;
-                xrPoseWaitElapsed = 0f;
-            }
+            boardRoot.gameObject.SetActive(false);
         }
 
         void CreateMaterials()
@@ -313,13 +317,13 @@ namespace Skyrelay
             eye.nearClipPlane = .025f;
             eye.farClipPlane = 85;
             RenderSettings.fog = false;
-            if(!XRSettings.isDeviceActive)
+            if(!RequiresTracking)
             {
                 var driver=eye.GetComponent<UnityEngine.InputSystem.XR.TrackedPoseDriver>();
                 if(driver) driver.enabled=false;
                 eye.transform.position=new Vector3(0,1.99f,.10f);
                 eye.transform.LookAt(new Vector3(0,1.005f,1.35f));
-                eye.fieldOfView=44;
+                eye.fieldOfView=58;
             }
         }
 
@@ -344,14 +348,15 @@ namespace Skyrelay
             flightRoot = flights.transform;
             effects = new BattleFx(flightRoot);
 
-            voyage = new Voyage(transform);
-            if (XRSettings.isDeviceActive)
-                PlaceGiantTabletop(eye.transform.position, eye.transform.eulerAngles.y);
+            voyage = new Voyage(transform, boardRoot);
+            if (RequiresTracking) board.SetActive(false);
         }
 
         void PlaceGiantTabletop(Vector3 headPosition, float headYawDegrees)
         {
-            giantTabletop = true;
+            giantTabletop = xrBoardCentered = true;
+            voyage.AnchorWeather(headPosition);
+            boardRoot.gameObject.SetActive(true);
             Quaternion yaw = Quaternion.Euler(0f, headYawDegrees, 0f);
             boardRoot.position = headPosition + yaw * new Vector3(0f, -GiantDropMeters, GiantForwardMeters);
             boardRoot.rotation = yaw; // True horizontal XZ plane: every island & tower stands strictly upright along Vector3.up!
@@ -364,9 +369,9 @@ namespace Skyrelay
             hudRoot.localRotation = Quaternion.identity;
             if (giant)
             {
-                titleText.transform.localPosition = new Vector3(-5.10f, 3.60f, 5.45f);
-                scoreText.transform.localPosition = new Vector3(1.55f, 3.60f, 5.45f);
-                goalText.transform.localPosition = new Vector3(0f, 2.88f, 5.15f);
+                titleText.transform.localPosition = new Vector3(-5.10f, 4.52f, 5.45f);
+                scoreText.transform.localPosition = new Vector3(1.55f, 4.52f, 5.45f);
+                goalText.transform.localPosition = new Vector3(0f, 3.80f, 5.15f);
                 detailText.transform.localPosition = new Vector3(0f, -0.42f, -5.65f);
                 SetButtonPos("group", new Vector3(-5.15f, -0.42f, -5.65f));
                 SetButtonPos("difficulty", new Vector3(5.15f, -0.42f, -5.65f));
@@ -412,6 +417,24 @@ namespace Skyrelay
                     missionButtons[i].Root.transform.localPosition = new Vector3(x, 1.9f - i / 5 * .48f, z);
                 }
             }
+            Vector3 options = giant ? new Vector3(0,-.76f,-6.75f) : new Vector3(0,-1.32f,-6.78f);
+            SetButtonPos("skin", options + Vector3.left*2.05f);
+            SetButtonPos("music", options);
+            SetButtonPos("align", options + Vector3.right*2.05f);
+            var header = giant ? Quaternion.Euler(12, 0, 0) : ReadingAngle;
+            titleText.transform.localRotation = scoreText.transform.localRotation = goalText.transform.localRotation = header;
+            detailText.transform.localRotation = TrayAngle;
+            medallionRoot.transform.localRotation = ReadingAngle;
+            chartTitle.transform.localRotation = chartInfo.transform.localRotation = ReadingAngle;
+            foreach (var tile in missionButtons)
+            {
+                tile.Root.transform.localRotation = ReadingAngle;
+                tile.Root.transform.localScale = Vector3.one * (giant ? .91f : 1f);
+            }
+            foreach (var button in buttons)
+                button.Root.transform.localRotation = button.Action is "choiceA" or "choiceB" ? ReadingAngle :
+                    giant || button.Root.transform.localPosition.z < 0 ? TrayAngle : ReadingAngle;
+            foreach (var v in towerViews) v.Units.transform.localRotation = ReadingAngle;
         }
 
         void SetButtonPos(string action, Vector3 pos)
@@ -431,12 +454,20 @@ namespace Skyrelay
             CreateButton("difficulty", new Vector3(5.18f, -.59f, -5.56f), "标准", buttons);
             CreateButton("rules", new Vector3(-5.18f, -.59f, -5.56f), "战术", buttons);
 
+            CreateButton("music", Vector3.zero, "音乐开", buttons);
+            CreateButton("skin", Vector3.zero, "换手", buttons);
+            CreateButton("align", Vector3.zero, "复位", buttons);
+            CreateButton("choiceA", new Vector3(-1.8f, .22f, -1.2f), "基础", buttons);
+            CreateButton("choiceB", new Vector3(1.8f, .22f, -1.2f), "手牌", buttons);
+
             GameObject menu = new GameObject("Mission Menu");
             menu.transform.SetParent(hudRoot, false);
             menuRoot = menu.transform;
-            var menuTitle = deck.Text("Menu Title", menuRoot, new Vector3(0, 3.27f, 4), "战役航图", Ink, .46f, 3, .12f);
-            deck.Art(menuTitle.transform, "order", 0, -.025f, 4.75f, .94f);
-            deck.Art(menuTitle.transform, "compass", -1.69f, 0, .76f, .76f, 3);
+            chartInfo = deck.Text("Lesson notes", menuRoot, new Vector3(0, 1.24f, .68f), "", Ivory, .355f, 6.8f);
+            deck.Art(chartInfo.transform, "navy", 0, -.02f, 7.4f, .85f);
+            chartTitle = deck.Text("Menu Title", menuRoot, new Vector3(0, 3.27f, 4), "战役航图", Ink, .46f, 3, .12f);
+            deck.Art(chartTitle.transform, "order", 0, -.025f, 4.75f, .94f);
+            deck.Art(chartTitle.transform, "compass", -1.69f, 0, .76f, .76f, 3);
             for (int i = 0; i < MatchModel.MissionCount; i++)
             {
                 int rowLength = Mathf.Min(5, MatchModel.MissionCount-i/5*5);
@@ -452,7 +483,7 @@ namespace Skyrelay
             menuRoot.gameObject.SetActive(false);
             CreateContinueMedallion();
             CreateCardViews();
-            if (giantTabletop) ApplyHudLayout(true);
+            ApplyHudLayout(giantTabletop);
         }
 
         void CreateContinueMedallion()
@@ -509,6 +540,7 @@ namespace Skyrelay
             root.transform.SetParent(parent, false);
             root.transform.localPosition = position;
             bool tile = collection == missionButtons;
+            if (action is "choiceA" or "choiceB") root.transform.localScale = Vector3.one * 1.46f;
             float width = tile ? 2.4f : 1.77f;
             root.AddComponent<BoxCollider>().size = new Vector3(width,.8f,.65f);
             InteractiveTarget target = root.AddComponent<InteractiveTarget>();
@@ -523,7 +555,7 @@ namespace Skyrelay
             view.Label = deck.Text("Label", root.transform, Vector3.zero, caption, Ivory,
                 tile ? .319f : .365f, tile ? 2.08f : 1.06f, tile ? 0 : .21f);
             view.Face = deck.Art(view.Label.transform, "button", 0, -.025f, width, tile ? .87f : .85f);
-            if (!tile) view.Icon = deck.Art(view.Label.transform, action, -.53f, 0, .39f, .39f, 3);
+            if (!tile) view.Icon = deck.Art(view.Label.transform, ButtonIcon(action), -.53f, 0, .39f, .39f, 3);
             collection.Add(view);
             return view;
         }
@@ -532,6 +564,7 @@ namespace Skyrelay
         {
             leftHand = CreateHand(XRNode.LeftHand, new Color(0.45f, 0.9f, 1f));
             rightHand = CreateHand(XRNode.RightHand, new Color(1f, 0.78f, 0.26f));
+            SetSkin(PlayerPrefs.GetInt(SkinKey), false);
         }
 
         HandState CreateHand(XRNode node, Color color)
@@ -580,13 +613,19 @@ namespace Skyrelay
             mission = Mathf.Clamp(index, 0, MatchModel.MissionCount - 1);
             match = new MatchModel(mission, difficulty, tactical);
             MountBoard();
+            if (Application.isPlaying && !autoDemoEnabled) OfferCards(CardLessonKey);
         }
 
         void MountBoard(bool resume = false)
         {
             effects.Clear();
+            noticeUntil = stormUntil = 0;
             if (!resume)
             {
+                match.Produced += OnProduced;
+                match.Reinforced += OnReinforced;
+                match.SiegeResolved += OnSiege;
+                match.StormDamage += OnStormDamage;
                 match.Impact += effects.Burst;
                 match.TowerImpact += OnTowerImpact;
                 match.AirClash += OnAirClash;
@@ -596,7 +635,7 @@ namespace Skyrelay
             ResetCardViewsForMission();
             fronts = new Front[match.Towers.Count];
             routes = new DispatchPreview[match.Towers.Count];
-            voyage.Region(match.Map.region,mission==0);
+            voyage.Region(match.Map.region,mission==0,mission);
             towerRoot.gameObject.SetActive(true);
             flightRoot.gameObject.SetActive(true);
             terrain.Clear();
@@ -607,10 +646,11 @@ namespace Skyrelay
             scoreKey = -1;
             chapterText.text = mission == 0 ? "自由战" : $"第 {mission:00} 关";
             titleText.text = match.Title;
-            lastEndState = MatchState.Ready;
+            lastEndState = resume ? match.State : MatchState.Ready;
             finishedAt = -10f;
             if (medallionRoot != null) medallionRoot.SetActive(false);
             paused = false;
+            page = ChartPage.Missions;
             menuOpen = false;
             menuRoot.gameObject.SetActive(false);
             foreach (FlightView view in flightViews.Values) RemoveView(view.Root);
@@ -642,7 +682,7 @@ namespace Skyrelay
             view.Keep = voyage.Settlement(root.transform, tower);
             view.BaseKeepScale = view.Keep.localScale;
             var keep = view.Keep;
-            if (keep.childCount > 0) view.Rotor = keep.GetChild(0);
+            view.Motion = new SettlementMotion(voyage, keep, tower.Index);
             Vector3 mast = tower.Port ? new Vector3(-1.36f, 3.78f, .28f) :
                 keep.name == "Citadel" ? new Vector3(.46f, 1.18f, -.16f) : new Vector3(.69f, .05f, -.3f);
             view.Flag = voyage.Part("Standard", keep, mast, tower.Port ? 1.52f : keep.name == "Citadel" ? 1.05f : 1.29f);
@@ -681,14 +721,30 @@ namespace Skyrelay
             }
         }
 
+        void OnApplicationFocus(bool focus) => battleAudio?.Focus(focus);
+        void OnApplicationPause(bool pause) => battleAudio?.Suspend(pause);
+
         void Update()
         {
-            if (XRSettings.isDeviceActive && !autoDemoEnabled && eye != null)
+            battleAudio.Mix(Time.deltaTime, paused, voyage.Night);
+            if (RequiresTracking && eye != null)
             {
                 if (!xrOriginEventsBound) BindXrOriginEvents();
-                bool headTracked = ReadLiveHeadTracked();
                 float camOffsetY = eye.transform.parent != null ? eye.transform.parent.localPosition.y : 0f;
-                StepXrTabletopAlignment(Time.unscaledDeltaTime, headTracked, eye.transform.position, eye.transform.eulerAngles.y, camOffsetY);
+                // A floor/device switch may update Camera Offset after the subsystem notification.
+                if (xrBoardCentered && Mathf.Abs(camOffsetY - xrLastCamOffsetY) > .05f && ReadLiveHeadTracked()) RequestAlignment();
+                if (!xrBoardCentered)
+                {
+                    Vector3 heading = Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up);
+                    float yaw = Mathf.Atan2(heading.x, heading.z) * Mathf.Rad2Deg;
+                    StepXrTabletopAlignment(Time.unscaledDeltaTime, heading.sqrMagnitude > .04f && ReadLiveHeadTracked(),
+                        eye.transform.position, yaw, camOffsetY);
+                    if (!xrBoardCentered)
+                    {
+                        voyage.Draw(eye, clock, match.Time);
+                        return;
+                    }
+                }
             }
             float dt = (autoDemoEnabled && demoCaptureFrames && !demoCaptureDone)
                 ? (1f / DemoCaptureFps)
@@ -705,67 +761,42 @@ namespace Skyrelay
         bool ReadLiveHeadTracked()
         {
             InputDevice head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            if (head.isValid && head.TryGetFeatureValue(CommonUsages.trackingState, out InputTrackingState state))
+            const InputTrackingState required = InputTrackingState.Position | InputTrackingState.Rotation;
+            if (head.isValid)
             {
-                if ((state & InputTrackingState.Position) != 0) return true;
-                if ((state & InputTrackingState.Rotation) != 0 && eye != null &&
-                    (eye.transform.localPosition.sqrMagnitude > 0.0001f || Quaternion.Angle(eye.transform.localRotation, Quaternion.identity) > 0.5f))
-                    return true;
+                if (head.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked) return false;
+                if (head.TryGetFeatureValue(CommonUsages.trackingState, out InputTrackingState state))
+                    return (state & required) == required;
             }
-            if (eye != null && eye.transform.localPosition.sqrMagnitude > 0.0004f)
-                return true;
-            return false;
+            // The scene's pose driver reads <XRHMD>/trackingState on Input System-only providers.
+            var hmd = UnityEngine.InputSystem.InputSystem.GetDevice<XRHMD>();
+            return hmd != null && hmd.isTracked.isPressed &&
+                ((InputTrackingState)hmd.trackingState.ReadValue() & required) == required;
         }
 
         void StepXrTabletopAlignment(float dt, bool headTracked, Vector3 headWorldPos, float headYaw, float camOffsetY)
         {
-            if (userMovedBoard || boardRoot == null) return;
-            if (!IsFiniteVector(headWorldPos)) return;
-            xrSessionElapsed += Mathf.Max(0f, dt);
-
-            if (!xrBoardCentered)
+            if (xrBoardCentered || !boardRoot) return;
+            if (!headTracked || !IsFiniteVector(headWorldPos) || !float.IsFinite(headYaw) || !float.IsFinite(camOffsetY))
             {
-                xrPoseWaitElapsed += Mathf.Max(0f, dt);
-                bool poseReady = headTracked || xrPoseWaitElapsed >= 0.35f;
-                if (!poseReady) return;
-
-                bool jumped = xrPoseStableFrames == 0 ||
-                    Vector3.Distance(headWorldPos, xrLastHeadPos) > 0.035f ||
-                    Mathf.Abs(camOffsetY - xrLastCamOffsetY) > 0.01f;
-                if (jumped)
-                {
-                    xrPoseStableFrames = 1;
-                    xrLastHeadPos = headWorldPos;
-                    xrLastCamOffsetY = camOffsetY;
-                    PlaceGiantTabletop(headWorldPos, headYaw);
-                    return;
-                }
-
-                xrPoseStableFrames++;
-                xrLastHeadPos = headWorldPos;
-                xrLastCamOffsetY = camOffsetY;
-                if (xrPoseStableFrames >= XrPoseRequiredStableFrames && xrPoseWaitElapsed >= 0.12f)
-                {
-                    PlaceGiantTabletop(headWorldPos, headYaw);
-                    xrCenteredHeadPos = headWorldPos;
-                    xrBoardCentered = true;
-                }
+                xrPoseStableFrames = 0;
                 return;
             }
-
-            // Early post-launch guard: if PICO Floor/seated origin settles within the first 2.5s before first order, re-align cleanly once.
-            if (xrSessionElapsed <= 2.5f && headTracked && (match == null || match.Orders == 0))
+            // Compare against the start of the window so a slow sweep cannot accumulate as stable.
+            if (xrPoseStableFrames == 0 || Vector3.Distance(headWorldPos, xrLastHeadPos) > .035f ||
+                Mathf.Abs(Mathf.DeltaAngle(headYaw, xrStartYaw)) > 5f || Mathf.Abs(camOffsetY - xrLastCamOffsetY) > .01f)
             {
-                if (Mathf.Abs(headWorldPos.y - xrCenteredHeadPos.y) > 0.16f || Mathf.Abs(camOffsetY - xrLastCamOffsetY) > 0.05f)
-                {
-                    xrBoardCentered = false;
-                    xrPoseStableFrames = 1;
-                    xrPoseWaitElapsed = 0f;
-                    xrLastHeadPos = headWorldPos;
-                    xrLastCamOffsetY = camOffsetY;
-                    PlaceGiantTabletop(headWorldPos, headYaw);
-                }
+                xrPoseStableFrames = 1;
+                xrPoseWaitElapsed = 0f;
+                xrLastHeadPos = headWorldPos;
+                xrStartYaw = headYaw;
+                xrLastCamOffsetY = camOffsetY;
+                return;
             }
+            ++xrPoseStableFrames;
+            xrPoseWaitElapsed += Mathf.Clamp(dt, 0, .04f);
+            if (xrPoseStableFrames >= XrPoseRequiredStableFrames && xrPoseWaitElapsed >= .18f)
+                PlaceGiantTabletop(headWorldPos, headYaw);
         }
 
         static bool IsFiniteVector(Vector3 v) =>
@@ -1335,7 +1366,6 @@ namespace Skyrelay
                     InteractiveTarget cand = b.Root.GetComponent<InteractiveTarget>();
                     if (cand == null) continue;
                     if (cand.Kind == InteractiveKind.Mission && !menuOpen) continue;
-                    if (cand.Kind == InteractiveKind.Button && menuOpen && cand.Action is not ("map" or "difficulty" or "rules" or "next")) continue;
                     Vector3 rel = b.Root.transform.InverseTransformPoint(worldPoint);
                     BoxCollider box = b.Root.GetComponent<BoxCollider>();
                     Vector3 half = (box ? box.size : new Vector3(1.8f, .8f, .65f)) * 0.5f;
@@ -1378,30 +1408,14 @@ namespace Skyrelay
             PlaceGiantTabletop(headPosition, headYawDegrees);
         }
 
-        internal void TestResetXrAlignmentState()
-        {
-            xrBoardCentered = false;
-            userMovedBoard = false;
-            xrPoseStableFrames = 0;
-            xrPoseWaitElapsed = 0f;
-            xrSessionElapsed = 0f;
-            xrLastHeadPos = Vector3.zero;
-            xrLastCamOffsetY = 0f;
-            xrCenteredHeadPos = Vector3.zero;
-        }
+        internal void TestResetXrAlignmentState() => RequestAlignment();
 
         internal void TestStepXrAlignment(float dt, bool headTracked, Vector3 headWorldPos, float headYaw, float camOffsetY = 0f)
         {
             StepXrTabletopAlignment(dt, headTracked, headWorldPos, headYaw, camOffsetY);
         }
 
-        internal void TestSimulateTrackingOriginUpdated()
-        {
-            if (userMovedBoard) return;
-            xrBoardCentered = false;
-            xrPoseStableFrames = 0;
-            xrPoseWaitElapsed = 0f;
-        }
+        internal void TestSimulateTrackingOriginUpdated() => RequestAlignment();
 
         internal void TestSetOpticalHandDirect(bool right, bool tracked, Vector3 pinchCenterWorld, Quaternion handRotWorld, float pinchStrength, float timeSeconds)
         {
@@ -1579,7 +1593,6 @@ namespace Skyrelay
                 InteractiveTarget candidate = hit.collider.GetComponentInParent<InteractiveTarget>();
                 if (candidate == null) continue;
                 if (candidate.Kind == InteractiveKind.Mission && !menuOpen) continue;
-                if (candidate.Kind == InteractiveKind.Button && menuOpen && candidate.Action is not ("map" or "difficulty" or "rules" or "next")) continue;
                 nearest = hit.distance;
                 target = candidate;
                 point = hit.point;
@@ -1612,7 +1625,7 @@ namespace Skyrelay
             }
             if (target.Kind == InteractiveKind.Mission)
             {
-                if (!menuOpen) return;
+                if (!menuOpen || page != ChartPage.Missions) return;
                 if (hand.Optical && InputNow < hand.ButtonCooldownUntil) return;
                 hand.ButtonCooldownUntil = InputNow + ButtonCooldownSeconds;
                 RememberTraining();
@@ -1705,7 +1718,7 @@ namespace Skyrelay
                         castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, -1);
                     else if (spec.Target != CardTargetMode.Global && hand.CardTargetTower >= 0)
                         castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, hand.CardTargetTower);
-                    if (!castOk && Practice) Reject(hand, "未消耗 · 拖到标记处再松开");
+                    if (!castOk) Reject(hand, $"{spec.Title}未消耗 · {spec.TargetHint}");
                     CancelHeldCard(hand, !castOk);
                 }
                 else
@@ -1770,6 +1783,11 @@ namespace Skyrelay
                 Pulse(hand, sentRoutes >= 2 ? .38f : .30f);
             }
             ClearSelection();
+            if (Practice && group.Blocked == 0)
+            {
+                notice = $"已派{group.Sent}人 · 每塔花一格，{MatchModel.DispatchSeconds:0.#}秒恢复";
+                noticeUntil = clock + 1.35f;
+            }
             if (group.Blocked > 0)
             {
                 notice = $"{group.Routes} 队出发  ·  {group.Blocked} 座受阻留守";
@@ -1789,11 +1807,7 @@ namespace Skyrelay
 
         void ClickButton(string action)
         {
-            if (action == "next" && menuOpen)
-            {
-                BeginTraining(1);
-                return;
-            }
+            if (menuOpen && HandleMenuAction(action)) return;
             if (Practice && !menuOpen && action is "next" or "reset" or "continue" or "difficulty")
             {
                 TrainingAction(action);
@@ -1826,6 +1840,10 @@ namespace Skyrelay
             ClearSelection();
             if (action == "map")
             {
+                page = ChartPage.Missions;
+                CancelHeldCard(leftHand, false);
+                CancelHeldCard(rightHand, false);
+                CancelHeldCard(mouseHand, false);
                 menuOpen = !menuOpen;
                 menuDifficulty = difficulty;
                 menuTactical = tactical;
@@ -1866,7 +1884,6 @@ namespace Skyrelay
             if (both && !grabbing)
             {
                 grabbing = true;
-                userMovedBoard = true;
                 xrBoardCentered = true;
                 grabStartMiddle = (leftAnchor + rightAnchor) * 0.5f;
                 grabStartVector = rightAnchor - leftAnchor;
@@ -1888,7 +1905,7 @@ namespace Skyrelay
             Vector3 startFlat = Vector3.ProjectOnPlane(grabStartVector, Vector3.up);
             Vector3 currentFlat = Vector3.ProjectOnPlane(vector, Vector3.up);
             Quaternion twist = Quaternion.identity;
-            if (startFlat.sqrMagnitude > 0.0001f && currentFlat.sqrMagnitude > 0.0001f) twist = Quaternion.FromToRotation(startFlat.normalized, currentFlat.normalized);
+            if (startFlat.sqrMagnitude > 0.0001f && currentFlat.sqrMagnitude > 0.0001f) twist = Quaternion.AngleAxis(Vector3.SignedAngle(startFlat, currentFlat, Vector3.up), Vector3.up);
             boardRoot.position = boardStartPosition + (middle - grabStartMiddle);
             boardRoot.rotation = twist * boardStartRotation;
             float clampedScale = Mathf.Clamp(boardStartScale.x * scaleFactor, MinBoardScale, MaxBoardScale);
@@ -1944,7 +1961,8 @@ namespace Skyrelay
             {
                 if (match.State == MatchState.Won)
                 {
-                    if (lesson == 3) RememberTraining();
+                    if (lesson is 2 or 4) RememberTraining();
+                    effects.Celebrate(clock);
                     battleAudio?.PlayWin();
                     finishedAt = clock;
                 }
@@ -1958,8 +1976,8 @@ namespace Skyrelay
             if(!paused && !grabbing && !menuOpen) clock+=dt;
             course.SetFloat("_Clock", clock);
             var viewCam = DemoCamera;
-            voyage.Draw(viewCam, clock);
-            effects.Begin(viewCam, clock);
+            voyage.Draw(viewCam, clock, match.Time);
+            effects.Begin(viewCam, clock, voyage.Night);
             for(int i=0;i<terrain.Count;i++)
                 if(match.Map.obstacles[i].hp>0) terrain[i].SetActive(match.Durability[i]>0);
             UpdateHoverState();
@@ -1968,9 +1986,9 @@ namespace Skyrelay
             UpdateHandDragArc(leftHand, IsDraggingTower(leftHand));
             UpdateHandDragArc(rightHand, IsDraggingTower(rightHand));
             urgentTower = -1;
-            for (int i = 0; i < match.Towers.Count; i++) fronts[i] = match.ReadFront(i);
+            for (int i = 0; i < match.Towers.Count; i++) fronts[i] = match.ReadFront(i, atSettlement: true);
             GuidePractice();
-            if (Aiming) preview = match.PreviewGroup(selected, hoverTower, MatchModel.PlayerSide, fronts[hoverTower].Deadline, routes);
+            if (Aiming) preview = match.PreviewGroup(selected, hoverTower, MatchModel.PlayerSide, fronts[hoverTower].Deadline, routes, atSettlement: true);
             for (int i = 0; i < match.Towers.Count && i < towerViews.Count; i++) RefreshTower(match.Towers[i], towerViews[i]);
             if (!menuOpen) PlaceSignals();
             RefreshFlights();
@@ -1993,6 +2011,7 @@ namespace Skyrelay
             if(view.Owner!=tower.Owner)
             {
                 voyage.Dye(view.Keep, tower.Owner);
+                view.Motion.Dye(voyage, tower.Owner);
                 voyage.Dye(view.Flag, tower.Owner, true);
                 view.Flag.gameObject.SetActive(tower.Owner != 0);
                 view.Owner=tower.Owner;
@@ -2001,15 +2020,7 @@ namespace Skyrelay
                 view.Units.color = tower.Owner == 0 ? Ink : Color.white;
                 if (view.DisplayedUnits == tower.Units) deck.Typeset(view.Units);
             }
-            if (view.Rotor)
-            {
-                if (tower.Kind == TowerKind.Beacon)
-                {
-                    view.Rotor.localRotation = Quaternion.Euler(0, clock*58, 0);
-                    view.Rotor.localPosition = Vector3.up * (1.17f + .055f*Mathf.Sin(2.1f*clock));
-                }
-                else view.Rotor.localRotation=Quaternion.Euler(0,0,clock*48+tower.Index*55);
-            }
+            view.Motion.Draw(clock);
             if (view.Compass) view.Compass.localRotation = Quaternion.Euler(0, -clock*12, 0);
             RefreshBadge(tower, view);
             view.OwnerRing.gameObject.SetActive(tower.Owner>0 || tower.Kind==TowerKind.Beacon);
@@ -2058,7 +2069,7 @@ namespace Skyrelay
             Vector3 anchored = view.Root.transform.localPosition;
             float hoverLift = OpticalActive && tower.Index == hoverTower && !menuOpen ? 0.14f : 0f;
             float bounceLift = Mathf.Max(0f, pulseKick) * 0.42f;
-            anchored.y = tower.Height + hoverLift + bounceLift + Mathf.Sin(clock * 0.85f + tower.Index * 0.9f) * 0.035f;
+            anchored.y = tower.Height + hoverLift + bounceLift;
             view.Root.transform.localPosition = anchored;
             bool ironWall = tower.IronWallUntil > match.Time;
             bool frozen = tower.FrozenUntil > match.Time;
@@ -2123,7 +2134,8 @@ namespace Skyrelay
                 if (direction.sqrMagnitude > 0.001f)
                     view.Root.transform.localRotation = Quaternion.LookRotation(direction, Vector3.up) * Quaternion.Euler(0, 0, bank);
                 view.Units.gameObject.SetActive(!flight.Arrived);
-                view.Units.transform.position = view.Root.transform.position + eye.transform.up * (.58f * boardRoot.lossyScale.x);
+                view.Units.transform.rotation = boardRoot.rotation * ReadingAngle;
+                view.Units.transform.position = view.Root.transform.position + view.Units.transform.up * (.58f * boardRoot.lossyScale.x);
                 int activeCount = SquadSize(flight.Units);
                 for (int n = 0; n < view.Soldiers.Length; n++)
                 {
@@ -2175,16 +2187,33 @@ namespace Skyrelay
             RefreshCommandHud();
             RefreshContinueMedallion();
 
+            bool chart = menuOpen && page == ChartPage.Missions;
+            bool choices = menuOpen && page is ChartPage.Lessons or ChartPage.Offer;
             foreach (ButtonView button in buttons)
             {
                 string caption = button.Caption;
+                switch (button.Action)
+                {
+                    case "music":
+                        button.Root.SetActive(chart);
+                        caption = battleAudio.MusicEnabled ? "音乐开" : "音乐关";
+                        break;
+                    case "skin": case "align": button.Root.SetActive(chart); break;
+                    case "choiceA": case "choiceB":
+                        button.Root.SetActive(choices && (page == ChartPage.Offer || button.Action == "choiceA" || CanReplayCards));
+                        if (page == ChartPage.Offer) caption = button.Action == "choiceA" ? "练习" : "跳过";
+                        break;
+                    case "map": button.Root.SetActive(!menuOpen || page != ChartPage.Offer); break;
+                    case "next": button.Root.SetActive(!menuOpen || chart || page == ChartPage.Skins); break;
+                    case "difficulty": button.Root.SetActive(!menuOpen || chart); break;
+                }
                 if (button.Action == "map") caption = menuOpen ? "返回" : "选关";
                 if (button.Action == "pause") caption = paused ? "继续" : "暂停";
-                if (button.Action == "next") caption = menuOpen ? "教程" : Practice ? "跳过" : mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
-                if (button.Action == "difficulty") caption = Practice && !menuOpen ? (lesson == 3 ? "离开" : "下节") : DifficultyName(menuOpen ? menuDifficulty : difficulty);
+                if (button.Action == "next") caption = menuOpen ? page == ChartPage.Skins ? "切换" : "教程" : Practice ? "跳过" : mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
+                if (button.Action == "difficulty") caption = Practice && !menuOpen ? (lesson is 1 or 3 ? "下节" : "离开") : DifficultyName(menuOpen ? menuDifficulty : difficulty);
                 if (button.Action == "rules")
                 {
-                    button.Root.SetActive(menuOpen);
+                    button.Root.SetActive(chart);
                     caption = menuTactical ? "战术" : "征服";
                 }
                 if (button.Action == "pause" || button.Action == "reset")
@@ -2196,7 +2225,7 @@ namespace Skyrelay
                 }
                 if (button.Label.text != caption) button.Label.text = caption;
                 bool hovered = IsHovering(button.Root);
-                bool active = menuOpen && button.Action == "next" || button.Action == "pause" && paused || button.Action == "map" && menuOpen || button.Action == "group" && collecting;
+                bool active = button.Action == "music" && battleAudio.MusicEnabled || menuOpen && button.Action is "next" or "choiceA" || button.Action == "pause" && paused || button.Action == "map" && menuOpen || button.Action == "group" && collecting;
                 var face = deck[hovered ? "hover" : active ? "active" : "button"];
                 if (button.Face.sharedMesh != face) button.Face.sharedMesh = face;
                 string key = button.Action switch
@@ -2204,13 +2233,23 @@ namespace Skyrelay
                     "map" when menuOpen => "return",
                     "pause" when paused => "resume",
                     "group" when collecting => "target",
-                    _ => button.Action
+                    _ => ButtonIcon(button.Action)
                 };
                 if (button.Icon.sharedMesh != deck[key]) button.Icon.sharedMesh = deck[key];
             }
+            if (samples) samples.gameObject.SetActive(menuOpen && page == ChartPage.Skins);
             if(!menuOpen) return;
+            chartInfo.gameObject.SetActive(page is ChartPage.Offer or ChartPage.Lessons);
+            chartInfo.text = page == ChartPage.Offer ? "拖动手牌施放 · 每张只能用一次" : CanReplayCards ? "基础派兵与攻守 · 进阶手牌练习" : "基础派兵与攻守";
+            chartTitle.text = page switch
+            {
+                ChartPage.Offer => "手牌解锁", ChartPage.Lessons => "选择教程",
+                ChartPage.Skins => SkinNames[skin], _ => "战役航图"
+            };
             foreach (ButtonView button in missionButtons)
             {
+                button.Root.SetActive(chart);
+                if (!chart) continue;
                 var goal = menuTactical ? BattleGoal.For(button.Mission) : Objective.Conquer;
                 string name = goal == Objective.Conquer ? MatchModel.MissionName(button.Mission) : BattleGoal.Name(goal);
                 string label = button.Mission == 0 ? "风汐港" : $"{button.Mission:00}  {name}";
@@ -2235,13 +2274,12 @@ namespace Skyrelay
             string sub = won
                 ? $"用时 {match.Time:F1} 秒  ·  {(OpticalActive ? "捏合立即开战" : "点击继续征战")}"
                 : $"调整阵线  ·  {(OpticalActive ? "捏合再战一局" : "点击再战一局")}";
-            if (Practice && won) main = lesson == 3 ? "练习完成 · 返回战场" : "练习成功 · 下一课";
+            if (Practice && won) main = lesson is 2 or 4 ? "练习完成 · 返回战场" : "练习成功 · 下一课";
             if (medallionTitle.text != main) medallionTitle.text = main;
             if (medallionSub.text != sub) medallionSub.text = sub;
             if (medallionCoreRenderer != null)
                 medallionCoreRenderer.sharedMaterial = won ? medallionWinMat : medallionLoseMat;
-            var viewCam = DemoCamera;
-            if (viewCam != null) medallionRoot.transform.rotation = viewCam.transform.rotation;
+
             bool hovered = IsHovering(medallionRoot);
             float popT = Mathf.Clamp01((clock - finishedAt) / 0.34f);
             float popScale = Mathf.Lerp(0.22f, 1f, Mathf.SmoothStep(0f, 1f, popT)) + Mathf.Sin(popT * Mathf.PI) * 0.08f;
@@ -2260,6 +2298,9 @@ namespace Skyrelay
             deck?.Dispose();
             battleAudio?.Dispose();
             DisposeCardViews();
+            sampleLeft?.Dispose();
+            sampleRight?.Dispose();
+            if (boardRoot) RemoveView(boardRoot.gameObject);
             RemoveView(course);
             RemoveView(medallionGoldMat);
             RemoveView(medallionWinMat);
@@ -2274,11 +2315,8 @@ namespace Skyrelay
             }
             DisposeHand(leftHand);
             DisposeHand(rightHand);
-            if (Application.isPlaying)
-            {
-                voyage?.Dispose();
-                effects?.Dispose();
-            }
+            voyage?.Dispose();
+            effects?.Dispose();
         }
 
         bool IsHovering(GameObject root)

@@ -10,6 +10,12 @@ namespace Skyrelay
         const int SampleRate = 44100;
         const int SpatialPoolSize = 6;
 
+        const string MusicKey = "Skyrelay.Music.v1";
+        readonly AudioSource music;
+        bool focused = true, suspended;
+        float duck;
+        double pauseAfter;
+        public bool MusicEnabled { get; private set; }
         readonly AudioSource uiSource;
         readonly AudioSource[] spatialPool = new AudioSource[SpatialPoolSize];
         readonly List<AudioClip> clips = new List<AudioClip>(12);
@@ -41,6 +47,16 @@ namespace Skyrelay
 
         public SkyrelayAudio(GameObject host)
         {
+            MusicEnabled = PlayerPrefs.GetInt(MusicKey, 1) != 0;
+            music = new GameObject("Floating Harbor").AddComponent<AudioSource>();
+            music.transform.SetParent(host.transform,false);
+            music.playOnAwake = false;
+            music.loop = true;
+            music.spatialBlend = 0;
+            music.priority = 96;
+            music.volume = 0;
+            music.clip = Resources.Load<AudioClip>("FloatingHarbor");
+            if (!music.clip) Debug.LogError("Missing FloatingHarbor music");
             uiSource = host.AddComponent<AudioSource>();
             uiSource.spatialBlend = 0f;
             uiSource.playOnAwake = false;
@@ -82,6 +98,57 @@ namespace Skyrelay
             enemyCardClip = Register(BuildEnemyCardReveal());
         }
 
+        public void ToggleMusic()
+        {
+            MusicEnabled = !MusicEnabled;
+            PlayerPrefs.SetInt(MusicKey, MusicEnabled ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public void Focus(bool value)
+        {
+            focused = value;
+            if (!focused) Silence();
+        }
+
+        public void Suspend(bool value)
+        {
+            suspended = value;
+            if (suspended) Silence();
+        }
+
+        void Silence()
+        {
+            // Let the mixer ramp to zero before freezing the transport. During OS
+            // suspension the DSP clock itself stops, so a late callback stays muted.
+            music.volume = 0;
+            pauseAfter = AudioSettings.dspTime + .04;
+        }
+
+        // One transport survives missions and restarts. Only this source follows the music switch.
+        public void Mix(float dt, bool paused, float night)
+        {
+            if (!Application.isPlaying || !music.clip) return;
+            if (!focused || suspended)
+            {
+                if (music.isPlaying && AudioSettings.dspTime >= pauseAfter) music.Pause();
+                return;
+            }
+            float target = paused || !MusicEnabled ? 0 : Mathf.Lerp(.077f,.055f,night);
+            if (duck>0)
+            {
+                target *= .58f;
+                duck -= dt;
+            }
+            if (target > 0 && !music.isPlaying)
+            {
+                music.UnPause();
+                if (!music.isPlaying) music.Play();
+            }
+            music.volume = Mathf.MoveTowards(music.volume,target,Mathf.Min(dt,.1f)*(target==0 ? .18f : target<music.volume ? .37f : .064f));
+            if (music.volume==0 && target==0 && music.isPlaying) music.Pause();
+        }
+
         AudioClip Register(AudioClip clip)
         {
             clips.Add(clip);
@@ -100,12 +167,14 @@ namespace Skyrelay
 
         public void PlayRallyDrum(int rallyCount, Vector3 worldPos)
         {
+            duck = .29f;
             int idx = Mathf.Clamp(rallyCount - 1, 0, RallyScale.Length - 1);
             PlaySpatial(rallyDrumClip, worldPos, 0.88f, RallyScale[idx]);
         }
 
         public void PlayDispatch(int routeCount, Vector3 worldPos)
         {
+            duck = .4f;
             if (routeCount >= 2)
                 PlaySpatial(rallyHornClip, worldPos, 0.96f, 1f);
             else
@@ -150,6 +219,7 @@ namespace Skyrelay
 
         public void PlayCardCast(CardKind card, Vector3 worldPos)
         {
+            duck = .4f;
             AudioClip clip = card switch
             {
                 CardKind.Skyfire => skyfireClip,
@@ -423,6 +493,7 @@ namespace Skyrelay
 
         public void Dispose()
         {
+            if (music) music.Stop();
             for (int i = 0; i < clips.Count; i++)
             {
                 if (clips[i] == null) continue;

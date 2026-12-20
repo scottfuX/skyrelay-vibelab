@@ -228,10 +228,11 @@ namespace Skyrelay
         void ApplyCardTrayLayout(bool giant)
         {
             if (playerCardsRoot == null) return;
+            enemyCardsRoot.localRotation = giant ? Quaternion.Euler(12, 0, 0) : ReadingAngle;
             if (giant)
             {
                 playerCardsRoot.localPosition = new Vector3(0f, -0.76f, -6.75f);
-                enemyCardsRoot.localPosition = new Vector3(6.10f, 3.50f, 5.35f);
+                enemyCardsRoot.localPosition = new Vector3(6.10f, 4.42f, 5.35f);
             }
             else
             {
@@ -293,7 +294,7 @@ namespace Skyrelay
         void RefreshCardViews(float dt)
         {
             if (match == null || playerCardsRoot == null) return;
-            bool showTray = !menuOpen && !Finished;
+            bool showTray = !menuOpen && !Finished && match.PlayerHand.Count > 0;
             playerCardsRoot.gameObject.SetActive(showTray);
 
             // Board micro-shake on Skyfire impact (towerRoot only, never disrupts HUD or world anchor).
@@ -341,10 +342,8 @@ namespace Skyrelay
                 Vector3 targetLocal;
                 if (held)
                 {
-                    var viewCam = DemoCamera;
-                    Vector3 dragWorld = dragHand.Optical
-                        ? dragHand.PinchWorldPosition + (viewCam ? (viewCam.transform.up * 0.068f - viewCam.transform.right * 0.058f - viewCam.transform.forward * 0.055f) : Vector3.up * 0.068f)
-                        : dragHand.HitPoint + (viewCam ? (viewCam.transform.up * 0.055f - viewCam.transform.forward * 0.055f) : Vector3.up * 0.055f);
+                    Vector3 dragWorld = (dragHand.Optical ? dragHand.PinchWorldPosition : dragHand.HitPoint)
+                        + boardRoot.rotation * ReadingAngle * new Vector3(-.084f, .038f, -.05f);
                     targetLocal = playerCardsRoot.InverseTransformPoint(dragWorld);
                 }
                 else
@@ -362,12 +361,9 @@ namespace Skyrelay
                     view.CurrentLocalPos = Vector3.Lerp(view.CurrentLocalPos, targetLocal, lerpT);
                 }
                 view.Root.transform.localPosition = view.CurrentLocalPos;
-                float scale = held ? 0.90f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
+                float scale = held ? .72f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
-                if (giantTabletop && !held && boardRoot != null)
-                    view.Visual.rotation = boardRoot.rotation * Quaternion.Euler(36f, 0f, 0f);
-                else if (DemoCamera != null)
-                    view.Visual.rotation = DemoCamera.transform.rotation;
+                view.Root.transform.localRotation = held ? ReadingAngle : TrayAngle;
                 view.FrameRenderer.sharedMaterial = (hovered || guided || held) ? cardGoldBrightMat : cardGoldMat;
             }
 
@@ -393,7 +389,7 @@ namespace Skyrelay
             }
 
             // Enemy Monarch floating crimson-gold card backs & real-time count badge.
-            bool showEnemyCards = !menuOpen && match.Conquest && SkyrelayBalance.Current.EnemyCardsPerMatch > 0;
+            bool showEnemyCards = !menuOpen && !Finished && match.Conquest && match.CardsEnabled && SkyrelayBalance.Current.EnemyCardsPerMatch > 0;
             enemyCardsRoot.gameObject.SetActive(showEnemyCards);
             if (showEnemyCards)
             {
@@ -401,8 +397,6 @@ namespace Skyrelay
                 for (int i = 0; i < MaxCardViews; i++)
                 {
                     enemyCardBacks[i].SetActive(i < rem);
-                    if (i < rem && DemoCamera != null)
-                        enemyCardBacks[i].transform.rotation = DemoCamera.transform.rotation * Quaternion.Euler(0f, 0f, (1 - i) * 7f);
                 }
                 string label = $"敌牌 {rem}";
                 if (enemyCardsBadge.text != label) enemyCardsBadge.text = label;
@@ -432,15 +426,56 @@ namespace Skyrelay
                     float flipAngle = t < 0.28f ? Mathf.Lerp(180f, 0f, t / 0.28f) : 0f;
                     float scale = t < 0.72f ? 1.15f : Mathf.Lerp(1.15f, 0.35f, (t - 0.72f) / 0.28f);
                     enemyRevealView.Root.transform.localScale = Vector3.one * scale;
-                    if (DemoCamera != null) enemyRevealView.Visual.rotation = DemoCamera.transform.rotation * Quaternion.Euler(0f, flipAngle, 0f);
+                    enemyRevealView.Visual.localRotation = ReadingAngle * Quaternion.Euler(0f, flipAngle, 0f);
                     enemyRevealView.FrameRenderer.sharedMaterial = cardEnemyTrimMat;
                 }
             }
         }
 
+        static string Loss(int count) => count > 0 ? $"-{count}" : "无损";
+
+        string CardPreview(CardKind kind, int index)
+        {
+            var c = SkyrelayBalance.Current;
+            var t = index >= 0 ? match.Towers[index] : null;
+            return kind switch
+            {
+                CardKind.Conscript => $"松开增兵 · 预计{t.Units}变{t.Units + match.RecruitGain(t)}人",
+                CardKind.Skyfire => $"松开预计守军{Loss(match.FireLoss(t))} · 附近敌队{Loss(match.FireSplash(t, 1))}",
+                CardKind.FrostSeal => $"松开停产禁派{c.FrostSealDuration:0.##}秒 · 不影响在途兵",
+                CardKind.IronWall => $"松开守{c.IronWallDuration:0.##}秒 · 攻城减伤{c.IronWallDamageReduction:0%} 非零至少1攻",
+                CardKind.ForcedMarch => $"松开我军行速x{c.ForcedMarchSpeedMultiplier:0.##} · 含在途 共{c.ForcedMarchDuration:0.##}秒",
+                _ => $"松开雷击 · 每{c.ThunderstormTickInterval:0.##}秒敌方空中每队-{c.ThunderstormFlightTickDamage}"
+            };
+        }
+
+        void OnStormDamage(int side, int lost)
+        {
+            stormHit = (side == 1 ? "敌军" : "受击共") + $"-{lost}";
+            stormUntil = match.Time + .95f;
+        }
+
+        void ShowWeather()
+        {
+            string text = "";
+            if (match.CardsEnabled && !Finished && !menuOpen)
+            {
+                for (int i = 1; i < match.ForcedMarchUntil.Length; i++)
+                {
+                    string side = i == 1 ? "我" : "敌";
+                    if (match.IsForcedMarchActive(i))
+                        text += $"{side}急行{Mathf.CeilToInt(match.ForcedMarchUntil[i]-match.Time)}s ";
+                    if (match.IsThunderstormActive(i))
+                        text += $"{side}雷暴{Mathf.CeilToInt(match.ThunderstormUntil[i]-match.Time)}s ";
+                }
+                if (stormUntil > match.Time && match.AnyThunderstormActive()) text += stormHit;
+            }
+            weather.gameObject.SetActive(text.Length > 0);
+            weather.text = text;
+        }
+
         void OnCardCast(CardCastEvent ev)
         {
-            var spec = CardCatalog.Get(ev.Card);
             Vector3 worldPos = boardRoot != null ? boardRoot.TransformPoint(ev.BoardPosition) : transform.position;
             effects?.CardEffect(ev.Card, ev.BoardPosition);
             battleAudio?.PlayCardCast(ev.Card, worldPos);
@@ -457,19 +492,22 @@ namespace Skyrelay
                 if (ev.TargetTower < towerViews.Count) towerViews[ev.TargetTower].BadgePopStart = clock;
             }
 
+            var cfg = SkyrelayBalance.Current;
+            string result = ev.Card switch
+            {
+                CardKind.Conscript => $"征兵+{ev.PrimaryValue}人",
+                CardKind.Skyfire => $"天火 守军{Loss(ev.PrimaryValue)} 在途{Loss(ev.FlightLoss)}",
+                CardKind.FrostSeal => $"冰封{cfg.FrostSealDuration:0.##}秒 · 停产禁派",
+                CardKind.ForcedMarch => $"急行x{cfg.ForcedMarchSpeedMultiplier:0.##} · 行军加速{cfg.ForcedMarchDuration:0.##}秒",
+                CardKind.IronWall => $"铁壁减伤{ev.PrimaryValue}% · 产速x{cfg.IronWallGrowthMultiplier:0.##} 共{cfg.IronWallDuration:0.##}秒",
+                _ => $"雷暴{cfg.ThunderstormDuration:0.##}秒 · 施法方速x{cfg.ThunderstormFriendlySpeedMultiplier:0.##} 其余x{cfg.ThunderstormEnemySpeedMultiplier:0.##}"
+            };
+            if (ev.Card is CardKind.Conscript or CardKind.Skyfire)
+                Receipt(ev.TargetTower, ev.Card == CardKind.Conscript ? $"征兵+{ev.PrimaryValue}" : $"天火{Loss(ev.PrimaryValue)}");
+            notice = (ev.Side == MatchModel.PlayerSide ? "我方" : "敌方") + result;
+            noticeUntil = clock + 2.4f;
             if (ev.Side == MatchModel.PlayerSide)
             {
-                var cfg = SkyrelayBalance.Current;
-                notice = ev.Card switch
-                {
-                    CardKind.Conscript => $"征兵 +{ev.PrimaryValue} 人 · 可立即派出一半",
-                    CardKind.Skyfire => $"天火 -{ev.PrimaryValue} 守军 · 趁机攻城",
-                    CardKind.FrostSeal => $"冰封 {ev.PrimaryValue} 秒 · 停产停派",
-                    CardKind.ForcedMarch => $"急行 x{cfg.ForcedMarchSpeedMultiplier:0.##} · {cfg.ForcedMarchDuration:0.#} 秒内出兵",
-                    CardKind.IronWall => $"铁壁减伤 {ev.PrimaryValue}% · 持续 {cfg.IronWallDuration:0.#} 秒",
-                    _ => $"雷暴减速 {ev.PrimaryValue}% · 每击减 {cfg.ThunderstormFlightTickDamage} 人"
-                };
-                noticeUntil = clock + 2.4f;
                 Pulse(activeHand ?? rightHand, 0.36f);
             }
             else
@@ -479,7 +517,6 @@ namespace Skyrelay
                 enemyRevealKind = ev.Card;
                 enemyRevealStart = clock;
                 enemyRevealEndLocal = ev.BoardPosition;
-                notice = $"敌王出牌  ·  {spec.BannerName}（敌牌剩 {ev.RemainingCards}）";
                 noticeUntil = clock + 3.0f;
                 Pulse(activeHand ?? rightHand, 0.30f);
             }
@@ -529,6 +566,8 @@ namespace Skyrelay
 
         void ResetCardViewsForMission()
         {
+            playerCardsRoot.gameObject.SetActive(false);
+            enemyCardsRoot.gameObject.SetActive(false);
             enemyRevealActive = false;
             if (enemyRevealView != null) enemyRevealView.Root.SetActive(false);
             if (cardTargetRing != null) cardTargetRing.gameObject.SetActive(false);

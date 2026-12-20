@@ -160,13 +160,18 @@ def instruments():
 
 
 def symbols():
-    for key in ("map", "return", "pause", "resume", "reset", "next", "group", "target", "difficulty", "rules"):
+    for key in ("map", "return", "pause", "resume", "reset", "next", "group", "target", "difficulty", "rules", "music"):
         im = Image.new("RGBA", (96, 96))
         d = ImageDraw.Draw(im)
         if key == "map":
             for x, dy in ((9, -10), (36, 10), (63, -10)):
                 y = 21-dy/2
                 d.polygon([(x, y), (x+22, y+dy), (x+22, y+52+dy), (x, y+52)], LIGHT if x != 36 else GOLD)
+        if key == "music":
+            d.polygon([(26, 22), (78, 10), (78, 28), (26, 40)], GOLD)
+            for x,y in [(26,68),(68,58)]:
+                d.rectangle((x, 25, x+10, y), LIGHT)
+                d.ellipse((x-19, y-10, x+10, y+12), LIGHT)
         if key == "pause":
             for x in (23, 56):
                 d.rounded_rectangle((x, 17, x+16, 79), 5, LIGHT)

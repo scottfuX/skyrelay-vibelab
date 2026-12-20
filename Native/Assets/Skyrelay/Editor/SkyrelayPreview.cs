@@ -53,6 +53,7 @@ namespace Skyrelay.EditorTools
             if (enableDemo == null || stepDemo == null || matchField == null || refresh == null)
                 throw new Exception("Unable to access Skyrelay auto-demo hooks for sequence capture");
             enableDemo.Invoke(game, new object[] { true, false });
+            camera.fieldOfView = 78f; // Same vertical field as the seated tabletop regression.
             MatchModel match = matchField.GetValue(game) as MatchModel;
             if (match == null) throw new Exception("Unable to access Skyrelay match for sequence capture");
 
@@ -90,7 +91,6 @@ namespace Skyrelay.EditorTools
                     match = (MatchModel)matchField.GetValue(game);
                     match.Tick(step);
                     refresh.Invoke(game, new object[] { step });
-                    foreach (var label in UnityEngine.Object.FindObjectsByType<BillboardText>()) Invoke(label, "LateUpdate");
                     camera.Render();
                     image.ReadPixels(new Rect(0f, 0f, width, height), 0, 0);
                     image.Apply();
@@ -211,7 +211,6 @@ namespace Skyrelay.EditorTools
             void Snapshot(string name)
             {
                 refresh.Invoke(game,new object[]{0f});
-                foreach(var label in UnityEngine.Object.FindObjectsByType<BillboardText>()) Invoke(label,"LateUpdate");
                 camera.Render();
                 image.ReadPixels(new Rect(0,0,width,height),0,0);
                 image.Apply();
@@ -359,10 +358,6 @@ namespace Skyrelay.EditorTools
             setDirect.Invoke(game, new object[] { true, false, medHover, dragHandRot, 0f, 22.16f });
             load.Invoke(game, new object[] { 0 });
             var mHoriz = (MatchModel)model.GetValue(game);
-            mHoriz.TestSetHands(
-                new[] { CardKind.Skyfire, CardKind.Conscript, CardKind.IronWall },
-                new[] { CardKind.FrostSeal, CardKind.Thunderstorm, CardKind.ForcedMarch },
-                15f);
             mHoriz.Send(0, 3, 1);
             mHoriz.Send(6, 3, 2);
             mHoriz.Tick(1.45f);
@@ -384,7 +379,7 @@ namespace Skyrelay.EditorTools
             // Shot 5b (Decree-HandTable-LocalUnity.png): Drag "天火" card onto Red Citadel over horizontal tabletop.
             setDirect.Invoke(game, new object[] { true, false, hPortTop, giantHandRot, 0f, 22.85f });
             setDirect.Invoke(game, new object[] { true, false, hPortTop, giantHandRot, 0f, 22.96f });
-            load.Invoke(game, new object[] { 0 });
+            load.Invoke(game, new object[] { 8 });
             var mCard = (MatchModel)model.GetValue(game);
             mCard.TestSetHands(
                 new[] { CardKind.Skyfire, CardKind.Conscript, CardKind.IronWall },
@@ -422,6 +417,7 @@ namespace Skyrelay.EditorTools
             setDirect.Invoke(game, new object[] { true, false, restHandPos, dragHandRot, 0f, 24.10f });
             clearTime.Invoke(game, null);
             TrainingChecks.Play(game, boardT, Snapshot);
+            TrainingChecks.Tabletop(game, camera, boardT, Snapshot);
             clearTime.Invoke(game, null);
             boardT.position = savedBoardPos;
             boardT.rotation = savedBoardRot;
@@ -510,7 +506,7 @@ namespace Skyrelay.EditorTools
                 "2 塔共 36  ·  预计 2.4 秒",
                 "破城鼓舞",
                 "危城",
-                "危城告急  ·  敌军 18 人扑向薄弱据点，速援！",
+                "危城告急 · 在途18人 围攻10 速援！",
                 "继续征战 · 下一城",
                 "凯旋归港 · 风汐港",
                 "重整旗鼓 · 再战一局",
@@ -523,25 +519,18 @@ namespace Skyrelay.EditorTools
                 "手部跟踪丢失  ·  已取消本次操作",
                 "自动对局演示  ·  进度已隔离",
                 "征兵", "急行", "铁壁", "天火", "冰封", "雷暴",
-                "紧急增兵", "全军加速", "固守减伤", "重创敌城", "冻塔停产", "敌军减速",
                 "敌牌 3", "敌牌 2", "敌牌 1", "敌牌 0",
-                "施放 烈焰天火  ·  剩余手牌 2 张",
-                "敌王出牌  ·  凛冬冰封（敌牌剩 2）",
-                "敌王出牌  ·  云海雷暴（敌牌剩 1）",
-                "松开释放 天火  ·  重创敌城",
-                "松开全局释放 急行  ·  全军加速",
-                "拖进沙盘中央松开释放  ·  拖回取消",
-                "拖至合法哨塔松开释放  ·  空处松开取消",
-                "冰封 6s", "铁壁 8s",
-                "冰封中  ·  3.0 秒后解冻",
-                "国策 · 拖至己方蓝塔松开，立刻征召精锐增兵",
-                "国策 · 拖进战场松开，己方全军行军大幅加速",
-                "国策 · 拖至己方蓝塔松开，城防光罩减伤并提速产兵",
-                "天象 · 拖至敌方或中立塔松开，陨石轰塔并焚毁周边敌军",
-                "天象 · 拖至敌方塔松开，冰封城池停产并禁止出兵",
-                "天象 · 拖进战场松开，雷云令敌军减速并承受雷击减员"
+                "产兵 快产 加攻 抵挡 金格 预计 路损 盾挡 工坊+0 铁壁挡 0人/秒",
+                "天火 守军-0 在途-0 附近敌队 冰封停产禁派 雷击 余兵",
+                "冰封中  ·  3.0 秒后解冻"
             };
-            foreach (string phrase in mustRender)
+            var prompts = new System.Collections.Generic.List<string>(mustRender);
+            foreach (var k in CardCatalog.All)
+            {
+                var spec = CardCatalog.Get(k);
+                prompts.Add(spec.ShortHint + spec.Tooltip + spec.TargetHint);
+            }
+            foreach (string phrase in prompts)
             {
                 if (phrase.Contains("轻戳"))
                     throw new Exception($"Obsolete '轻戳' wording found in required phrase: {phrase}");
@@ -818,10 +807,14 @@ namespace Skyrelay.EditorTools
             if ((bool)pausedField.GetValue(game)) throw new Exception("Direct poke must NOT trigger 暂停!");
             OpenFingerSweepMustNotTrigger(FindButton("next"), "下一关");
             if (((MatchModel)modelField.GetValue(game)).Mission != 0) throw new Exception("Direct poke must NOT trigger 下一关!");
+            load.Invoke(game, new object[] { 8 });
+            refresh.Invoke(game, new object[] { 0f });
             var card0Before = Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(), t => t.Kind == InteractiveKind.Card && t.Index == 0);
             OpenFingerSweepMustNotTrigger(card0Before, "Card 0");
             if ((bool)rightHandObj.GetType().GetField("CardDragging").GetValue(rightHandObj))
                 throw new Exception("Direct poke must NOT grab tabletop card!");
+            load.Invoke(game, new object[] { 0 });
+            refresh.Invoke(game, new object[] { 0f });
             // (b) Explicit Pinch triggers all HUD buttons & mission cards cleanly!
             PinchClick(FindButton("map"));
             if (!(bool)menuField.GetValue(game)) throw new Exception("Pinch on 选关 failed to open menu");
@@ -984,15 +977,14 @@ namespace Skyrelay.EditorTools
                 throw new Exception("Captain AI failed to trigger two-tower coordinated focus fire");
 
             // 8c. Verify 0.2.5 Decree & Celestial Cards:
-            // (1) Unique 3-card opening draw for both sides (and 0 enemy cards in Tutorial Mission 1).
-            var mDraw0 = new MatchModel(0, Difficulty.Captain);
-            if (mDraw0.PlayerHand.Count != 3 || new System.Collections.Generic.HashSet<CardKind>(mDraw0.PlayerHand).Count != 3)
-                throw new Exception("Player did not draw 3 unique cards on Windport");
-            if (mDraw0.EnemyHand.Count != 3 || new System.Collections.Generic.HashSet<CardKind>(mDraw0.EnemyHand).Count != 3)
-                throw new Exception("Enemy did not draw 3 unique cards on Windport");
-            var mDraw1 = new MatchModel(1, Difficulty.Captain);
-            if (mDraw1.PlayerHand.Count != 3 || mDraw1.EnemyHand.Count != 0)
-                throw new Exception("Tutorial Mission 1 must give Player 3 cards and Enemy 0 cards");
+            for (int level = 0; level < MatchModel.MissionCount; level++)
+            {
+                var draw = new MatchModel(level);
+                int count = level < 8 ? 0 : 3;
+                foreach (var hand in new[] { draw.PlayerHand, draw.EnemyHand })
+                    if (hand.Count != count || new System.Collections.Generic.HashSet<CardKind>(hand).Count != count)
+                        throw new Exception($"Invalid opening hand on map {level}");
+            }
 
             // (2) Verify all 6 card numerical & state effects!
             var cfg = SkyrelayBalance.Current;
@@ -1276,6 +1268,13 @@ namespace Skyrelay.EditorTools
                 foreach (Difficulty diff in testDiffs)
                 {
                     var m = new MatchModel(lv, diff, tactical: true);
+                    // Keep screenshot runs reproducible. Random deals are checked separately.
+                    if (m.CardsEnabled)
+                    {
+                        CardKind[] Hand(int offset) => Array.ConvertAll(new[] {0,1,2},
+                            n => CardCatalog.All[(lv + (int)diff + n + offset) % CardCatalog.All.Length]);
+                        m.TestSetHands(Hand(0), Hand(3));
+                    }
                     float nextAction = 0.25f;
                     float nextCard = 4.0f;
                     const float step = 0.25f;
