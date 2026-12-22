@@ -113,8 +113,8 @@ namespace Skyrelay
             public bool Optical, Armed, OpticalPoseSeeded;
             public bool DragMoved, EmptyPinch;
             public float PinchStrength;
+            public int Magnet = -1;
             public float Stable;
-            public float OpticalLostAt = -1f;
             public float SwitchGuardUntil;
             public float ButtonCooldownUntil;
             public float PinchCooldownUntil;
@@ -159,9 +159,8 @@ namespace Skyrelay
         const float PinchPressThreshold = 0.84f;
         const float PinchReleaseThreshold = 0.42f;
         const float PinchDebounceSeconds = 0.065f;
-        const float PinchReleaseDebounceSeconds = 0.038f;
+        const float PinchReleaseDebounceSeconds = 0.022f;
         const float PinchReleaseCooldownSeconds = 0.14f;
-        const float OpticalLostTimeout = 0.08f;
         const float ModeSwitchGuardSeconds = 0.25f;
         const float ButtonCooldownSeconds = 0.38f;
         const int XrPoseRequiredStableFrames = 5;
@@ -641,6 +640,7 @@ namespace Skyrelay
             terrain.Clear();
             ClearSelection();
             desktopHover = leftHand.Hover = rightHand.Hover = null;
+            leftHand.Magnet = rightHand.Magnet = -1;
             urgentTower = hoverTower = -1;
             nextAlert = 0;
             scoreKey = -1;
@@ -721,12 +721,20 @@ namespace Skyrelay
             }
         }
 
-        void OnApplicationFocus(bool focus) => battleAudio?.Focus(focus);
-        void OnApplicationPause(bool pause) => battleAudio?.Suspend(pause);
+        void OnApplicationFocus(bool focus)
+        {
+            if (!focus && match != null) CancelGesture();
+            battleAudio?.Focus(focus);
+        }
+        void OnApplicationPause(bool pause)
+        {
+            if (pause && match != null) CancelGesture();
+            battleAudio?.Suspend(pause);
+        }
 
         void Update()
         {
-            battleAudio.Mix(Time.deltaTime, paused, voyage.Night);
+            battleAudio.Mix(Time.deltaTime, paused, voyage.Night, voyage.Rainfall);
             if (RequiresTracking && eye != null)
             {
                 if (!xrOriginEventsBound) BindXrOriginEvents();
@@ -749,12 +757,9 @@ namespace Skyrelay
             float dt = (autoDemoEnabled && demoCaptureFrames && !demoCaptureDone)
                 ? (1f / DemoCaptureFps)
                 : Time.deltaTime;
-            if (!autoDemoEnabled) UpdateHands();
-            if (!paused && !menuOpen && !grabbing && match != null)
-            {
-                StepAutoDemo(dt);
-                match.Tick(dt);
-            }
+            if (!autoDemoEnabled && inputTimeOverride < 0f) UpdateHands();
+            StepAutoDemo(dt);
+            AdvanceBattle(dt);
             RefreshVisuals(dt);
         }
 
@@ -902,7 +907,7 @@ namespace Skyrelay
                     float anchorSpan = Vector3.Distance(palmPose.position, index.position);
                     if (IsValidTrackedHandPose(pinchMid, worldPinchMid) && anchorSpan >= 0.03f && anchorSpan <= 0.35f)
                     {
-                        float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-30f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
+                        float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-55f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
                         float jointPinch = Mathf.InverseLerp(.044f, .014f, tipDist);
                         // Gate OpenXR HandInteraction profile pinch by actual fingertip proximity to prevent false triggers.
                         float strength = tipDist < 0.026f ? Mathf.Max(jointPinch, profilePinch) : jointPinch;
@@ -950,21 +955,18 @@ namespace Skyrelay
             hand.Hover = null;
             if (!hand.Optical) return;
 
-            float now = InputNow;
-            if (hand.OpticalLostAt < 0f) hand.OpticalLostAt = now;
             // Suppress accidental TriggerUp while optical tracking drops out.
-            hand.PreviousTrigger = hand.Trigger;
+            hand.SwitchGuardUntil = InputNow + ModeSwitchGuardSeconds;
             hand.PinchStrength = 0f;
-            if (now - hand.OpticalLostAt < OpticalLostTimeout) return;
+            hand.Magnet = -1;
             bool hadPending = hand.PressSource >= 0 || hand.CardDragging || hand.Trigger || (activeHand == hand && (selected != 0 || collecting));
             hand.Optical = hand.OpticalPoseSeeded = hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.EmptyPinch = hand.DragMoved = hand.RalliedMulti = false;
             CancelHeldCard(hand, false);
-            hand.OpticalLostAt = -1f;
             hand.PressSource = -1;
             hand.PressConsumed = true;
             if (hadPending)
             {
-                if (activeHand == hand || hand.PressSource >= 0) ClearSelection();
+                if (activeHand == hand) ClearSelection();
                 notice = "手部跟踪丢失  ·  已取消本次操作";
                 noticeUntil = clock + 2.2f;
             }
@@ -976,9 +978,9 @@ namespace Skyrelay
         bool ApplyPinch(HandState hand, Vector3 position, Quaternion rotation, float strength, Vector3 pinchPosition, bool localSpace)
         {
             float now = InputNow;
-            hand.OpticalLostAt = -1f;
             if (!hand.Optical)
             {
+                hand.Magnet = -1;
                 bool wasController = hand.Valid && hand.HasPose;
                 hand.Trigger = hand.PreviousTrigger = hand.Armed = hand.Grip = hand.Primary = hand.EmptyPinch = hand.DragMoved = false;
                 hand.OpticalPoseSeeded = false;
@@ -1010,7 +1012,7 @@ namespace Skyrelay
             }
             else
             {
-                float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-30f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
+                float smooth = inputTimeOverride >= 0f ? 1f : 1f - Mathf.Exp(-55f * Mathf.Max(0.001f, Time.unscaledDeltaTime));
                 hand.Position = Vector3.Lerp(hand.Position, worldPos, smooth);
                 hand.Rotation = Quaternion.Slerp(hand.Rotation, worldRot, smooth);
                 hand.PinchWorldPosition = Vector3.Lerp(hand.PinchWorldPosition, worldPinch, smooth);
@@ -1047,14 +1049,12 @@ namespace Skyrelay
             hand.HasPose = false;
             if (!ReadFingers(hand))
             {
-                bool waitingOpticalLoss = hand.Optical && hand.OpticalLostAt >= 0f;
                 if (!hand.Device.isValid) hand.Device = InputDevices.GetDeviceAtXRNode(hand.Node);
-                if (!waitingOpticalLoss && hand.Device.isValid && (hand.Device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)
+                if (hand.Device.isValid && (hand.Device.characteristics & InputDeviceCharacteristics.HandTracking) == 0)
                 {
                     if (hand.Optical)
                     {
                         hand.Optical = hand.OpticalPoseSeeded = hand.Armed = hand.EmptyPinch = hand.DragMoved = false;
-                        hand.OpticalLostAt = -1f;
                         hand.PressSource = -1;
                         hand.PressConsumed = true;
                         CancelHeldCard(hand, false);
@@ -1069,13 +1069,7 @@ namespace Skyrelay
                 else
                 {
                     hand.PreviousTrigger = hand.Trigger;
-                    if (!waitingOpticalLoss)
-                    {
-                        hand.Trigger = false;
-                        hand.Primary = false;
-                        hand.Grip = false;
-                        hand.EmptyPinch = false;
-                    }
+                    hand.Trigger = hand.Primary = hand.Grip = hand.EmptyPinch = false;
                 }
             }
             UpdateHandVisuals(hand);
@@ -1169,7 +1163,8 @@ namespace Skyrelay
 
                 InteractiveTarget target;
                 Vector3 snapPoint;
-                PickNear(hand.PinchWorldPosition, dragging, out target, out snapPoint);
+                PickNear(hand.PinchWorldPosition, dragging || hand.PressSource >= 0, out target, out snapPoint, hand.Magnet);
+                hand.Magnet = target != null && target.Kind == InteractiveKind.Tower ? target.Index : -1;
                 hand.Hover = target;
                 hand.HitPoint = snapPoint;
 
@@ -1196,13 +1191,12 @@ namespace Skyrelay
 
                 if (hand.PinchOrb)
                 {
-                    // Show subtle pinch confirmation orb only while actively pinching (keeps open fingers 100% clean, zero yellow dots).
-                    bool showOrb = !grabbing && hand.Trigger;
+                    bool showOrb = !grabbing && (hand.Trigger || hand.Magnet >= 0);
                     hand.PinchOrb.SetActive(showOrb);
                     if (showOrb)
                     {
-                        hand.PinchOrb.transform.position = hand.PinchWorldPosition;
-                        float orbSize = Mathf.Lerp(.0135f, .0090f, hand.PinchStrength);
+                        hand.PinchOrb.transform.position = Vector3.MoveTowards(hand.PinchWorldPosition, snapPoint, .009f);
+                        float orbSize = hand.Trigger ? .011f : .007f;
                         hand.PinchOrb.transform.localScale = Vector3.one * orbSize;
                         if (hand.PinchMaterial)
                             hand.PinchMaterial.color = hand.RalliedMulti ? Honey : Mint;
@@ -1299,13 +1293,14 @@ namespace Skyrelay
             }
         }
 
-        void PickNear(Vector3 worldPoint, bool dragging, out InteractiveTarget target, out Vector3 snapPoint)
+        void PickNear(Vector3 worldPoint, bool dragging, out InteractiveTarget target, out Vector3 snapPoint, int magnet = -1)
         {
             target = null;
             snapPoint = worldPoint;
             if (match == null || boardRoot == null) return;
             Vector3 local = boardRoot.InverseTransformPoint(worldPoint);
             float bestScore = float.PositiveInfinity;
+            bool inside = false;
 
             // 1. Direct 3D proximity with soft magnetism on floating island buildings (covers rock base through badge).
             if (!menuOpen)
@@ -1318,12 +1313,14 @@ namespace Skyrelay
                     float dz = local.z - t.Position.y;
                     float horiz = Mathf.Sqrt(dx * dx + dz * dz);
                     float hitRadius = t.Radius * 1.18f + (dragging ? .58f : .44f);
-                    if (horiz > hitRadius) continue;
+                    // Prefer the current island near a boundary. Never extend the release hitbox.
+                    if (horiz > hitRadius + (i == magnet ? .14f : 0)) continue;
                     float yMin = t.Height - 0.85f;
                     float yMax = t.Height + badgeH + 1.25f;
                     if (local.y < yMin || local.y > yMax) continue;
+                    inside |= horiz <= hitRadius;
                     float yCenter = t.Height + badgeH * 0.45f;
-                    float score = horiz + Mathf.Abs(local.y - yCenter) * 0.35f;
+                    float score = horiz + Mathf.Abs(local.y - yCenter) * 0.35f - (i == magnet ? .26f : 0);
                     if (score < bestScore)
                     {
                         bestScore = score;
@@ -1333,6 +1330,12 @@ namespace Skyrelay
                 }
             }
 
+            if (!inside)
+            {
+                target = null;
+                snapPoint = worldPoint;
+                bestScore = float.PositiveInfinity;
+            }
             // 2. Direct 3D proximity on player Decree/Celestial cards & HUD buttons (when not actively dragging a tower).
             if (!dragging)
             {
@@ -1458,7 +1461,6 @@ namespace Skyrelay
             if (valid && hand.Optical)
             {
                 hand.Optical = hand.OpticalPoseSeeded = hand.Armed = hand.EmptyPinch = hand.DragMoved = false;
-                hand.OpticalLostAt = -1f;
                 hand.PressSource = -1;
                 hand.PressConsumed = true;
                 CancelHeldCard(hand, false);
@@ -1534,8 +1536,9 @@ namespace Skyrelay
                 return;
             }
             if (hand.Trigger == hand.PreviousTrigger) return;
+            if (hand.Trigger && activeHand != null && hand != activeHand && HoldsOrder(activeHand)) return;
             // Prevent simultaneous two-hand conflicting actions on the same frame in live runtime.
-            if (inputTimeOverride < 0f && lastActionFrame == Time.frameCount) return;
+            if (hand.Trigger && inputTimeOverride < 0f && lastActionFrame == Time.frameCount) return;
             if (hand.Trigger)
             {
                 lastActionFrame = Time.frameCount;
@@ -1639,7 +1642,7 @@ namespace Skyrelay
             }
             if (target.Kind == InteractiveKind.Card)
             {
-                if (paused || menuOpen || grabbing || Finished) return;
+                if (paused && !Planning || menuOpen || grabbing || Finished) return;
                 if (target.Index < 0 || target.Index >= match.PlayerHand.Count) return;
                 ClearSelection();
                 hand.HeldCardSlot = target.Index;
@@ -1651,7 +1654,7 @@ namespace Skyrelay
                 UpdateHeldCardState(hand, hand.Optical ? hand.PinchWorldPosition : hand.HitPoint);
                 return;
             }
-            if (paused || menuOpen || grabbing || Finished || target.Kind != InteractiveKind.Tower) return;
+            if (paused && !Planning || menuOpen || grabbing || Finished || target.Kind != InteractiveKind.Tower) return;
             int index = target.Index;
             TowerState tower = match.Towers[index];
             if (collecting && tower.Owner == MatchModel.PlayerSide)
@@ -1688,7 +1691,7 @@ namespace Skyrelay
 
         void AddSource(HandState hand, int index)
         {
-            if (paused || menuOpen || grabbing || Finished) return;
+            if (paused && !Planning || menuOpen || grabbing || Finished) return;
             activeHand = hand;
             hand.PressSource = -1;
             if (!match.CanDispatch(index, MatchModel.PlayerSide))
@@ -1709,15 +1712,15 @@ namespace Skyrelay
             HideDragArcs(hand);
             if (hand.CardDragging)
             {
-                if (!paused && !menuOpen && !grabbing && !Finished && match != null)
+                if ((!paused || Planning) && !menuOpen && !grabbing && !Finished && match != null)
                 {
                     UpdateHeldCardState(hand, hand.Optical ? hand.PinchWorldPosition : hand.HitPoint);
                     var spec = CardCatalog.Get(hand.HeldCardKind);
                     bool castOk = false;
                     if (spec.Target == CardTargetMode.Global && hand.CardGlobalArmed)
-                        castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, -1);
+                        castOk = CommitCard(hand, -1);
                     else if (spec.Target != CardTargetMode.Global && hand.CardTargetTower >= 0)
-                        castOk = match.CastCard(MatchModel.PlayerSide, hand.HeldCardSlot, hand.CardTargetTower);
+                        castOk = CommitCard(hand, hand.CardTargetTower);
                     if (!castOk) Reject(hand, $"{spec.Title}未消耗 · {spec.TargetHint}");
                     CancelHeldCard(hand, !castOk);
                 }
@@ -1729,7 +1732,7 @@ namespace Skyrelay
                 hand.RalliedMulti = false;
                 return;
             }
-            if (paused || menuOpen || grabbing || Finished || collecting || hand.PressConsumed || !Selected(hand.PressSource))
+            if (paused && !Planning || menuOpen || grabbing || Finished || collecting || hand.PressConsumed || !Selected(hand.PressSource))
             {
                 hand.DragMoved = false;
                 hand.RalliedMulti = false;
@@ -1775,6 +1778,14 @@ namespace Skyrelay
                 Reject(hand, "直线受阻  ·  换一个目标中转");
                 return;
             }
+            if (Planning)
+            {
+                bool accepted = match.Plan(selected,index,null);
+                ClearSelection();
+                if (!accepted) Reject(hand, "队列已满或起点已预排");
+                else Pulse(hand,.2f);
+                return;
+            }
             int sentRoutes = match.SendGroup(selected, index, MatchModel.PlayerSide);
             if (sentRoutes > 0)
             {
@@ -1815,7 +1826,7 @@ namespace Skyrelay
             }
             if (action == "group")
             {
-                if (menuOpen || paused || Finished || grabbing) return;
+                if (menuOpen || paused && !Planning || Finished || grabbing) return;
                 collecting = !collecting;
                 noticeUntil = 0;
                 leftHand.PressSource = rightHand.PressSource = mouseHand.PressSource = -1;
@@ -1853,11 +1864,15 @@ namespace Skyrelay
             }
             else if (action == "pause")
             {
-                paused = !paused;
+                TogglePause();
             }
             else if (action == "reset")
             {
                 LoadMission(mission);
+            }
+            else if (action == "next" && Planning)
+            {
+                if (match.Plans.Count > 0) match.Plans.RemoveAt(match.Plans.Count - 1);
             }
             else if (action == "next")
             {
@@ -1890,7 +1905,7 @@ namespace Skyrelay
                 boardStartPosition = boardRoot.position;
                 boardStartRotation = boardRoot.rotation;
                 boardStartScale = boardRoot.localScale;
-                ClearSelection();
+                CancelGesture();
             }
             if (!grabbing) return;
             if (!both)
@@ -1981,7 +1996,7 @@ namespace Skyrelay
             for(int i=0;i<terrain.Count;i++)
                 if(match.Map.obstacles[i].hp>0) terrain[i].SetActive(match.Durability[i]>0);
             UpdateHoverState();
-            if (Finished && (selected != 0 || collecting)) ClearSelection();
+            if (Finished && (selected != 0 || collecting || GetCardDraggingHand() != null)) CancelGesture();
             if (selected != 0) selected = match.Eligible(selected, MatchModel.PlayerSide);
             UpdateHandDragArc(leftHand, IsDraggingTower(leftHand));
             UpdateHandDragArc(rightHand, IsDraggingTower(rightHand));
@@ -2209,7 +2224,7 @@ namespace Skyrelay
                 }
                 if (button.Action == "map") caption = menuOpen ? "返回" : "选关";
                 if (button.Action == "pause") caption = paused ? "继续" : "暂停";
-                if (button.Action == "next") caption = menuOpen ? page == ChartPage.Skins ? "切换" : "教程" : Practice ? "跳过" : mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
+                if (button.Action == "next") caption = Planning && !menuOpen ? "撤销" : menuOpen ? page == ChartPage.Skins ? "切换" : "教程" : Practice ? "跳过" : mission == MatchModel.MissionCount - 1 ? "风汐港" : "下一关";
                 if (button.Action == "difficulty") caption = Practice && !menuOpen ? (lesson is 1 or 3 ? "下节" : "离开") : DifficultyName(menuOpen ? menuDifficulty : difficulty);
                 if (button.Action == "rules")
                 {
@@ -2220,7 +2235,7 @@ namespace Skyrelay
                     button.Root.SetActive(!menuOpen);
                 if (button.Action == "group")
                 {
-                    button.Root.SetActive(!menuOpen && !paused && !Finished);
+                    button.Root.SetActive(!menuOpen && (!paused || Planning) && !Finished);
                     caption = collecting ? "定目标" : "多选";
                 }
                 if (button.Label.text != caption) button.Label.text = caption;
@@ -2232,6 +2247,7 @@ namespace Skyrelay
                 {
                     "map" when menuOpen => "return",
                     "pause" when paused => "resume",
+                    "next" when Planning && !menuOpen => "return",
                     "group" when collecting => "target",
                     _ => ButtonIcon(button.Action)
                 };

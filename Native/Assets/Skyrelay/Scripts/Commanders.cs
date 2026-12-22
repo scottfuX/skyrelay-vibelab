@@ -18,12 +18,13 @@ namespace Skyrelay
         // route. Coalitions share command but still pay for every order.
         void PrepareRivals()
         {
-            var cfg = SkyrelayBalance.Current;
+            var cfg = Rules;
             int reserve = Mission switch
             {
                 0 => -4,
                 5 => 3,
-                6 or 10 or 18 or 20 => 2,
+                6 or 10 or 18 => 2,
+                20 => 6,
                 7 or 19 => -2,
                 8 => 1,
                 9 or 11 => cfg.MidReserves,
@@ -42,6 +43,36 @@ namespace Skyrelay
                 if (t.Owner == 2 || Mission is 7 or 19)
                     t.Units = Mathf.Clamp(t.Units + reserve, 1, t.MaxUnits);
             }
+        }
+
+        public int WarningTarget { get; private set; } = -1;
+        public int WarningSources { get; private set; }
+        public float LaunchAt { get; private set; }
+
+        void Muster(int sources, int target)
+        {
+            WarningSources = sources;
+            WarningTarget = target;
+            LaunchAt = Time + (DifficultyLevel == Difficulty.Scout ? 5 : DifficultyLevel == Difficulty.Admiral ? 3 : 3.5f);
+        }
+
+        // Commit to a single lane. A frozen or captured donor cannot be replaced at launch.
+        void HarborStep(float dt, int enemies)
+        {
+            if (WarningTarget >= 0)
+            {
+                if (Time < LaunchAt) return;
+                if (Towers[WarningTarget].Owner != 2)
+                    SendGroup(WarningSources, WarningTarget, 2);
+                WarningTarget = -1;
+                WarningSources = 0;
+                aiTime = DifficultyLevel == Difficulty.Scout ? 5 : DifficultyLevel == Difficulty.Admiral ? 2 : 3;
+                return;
+            }
+            aiTime -= dt;
+            if (aiTime > 0 || (enemies & (1 << 2)) == 0) return;
+            Think(2);
+            aiTime = 1.8f;
         }
 
         void ReadEconomy()
@@ -114,7 +145,7 @@ namespace Skyrelay
                 if (target.Kind == TowerKind.Factory) bonus += 2;
                 if (target.Owner == PlayerSide && Counterattack(side) &&
                     (target.Dispatches == 0 || target.Index == donor[side] || target.Index == Goal.Site))
-                    bonus += SkyrelayBalance.Current.CounterWeight;
+                    bonus += Rules.CounterWeight;
             }
             if (DifficultyLevel != Difficulty.Admiral) return bonus;
             if (order.Arriving == 0) return bonus - 8;
@@ -162,15 +193,15 @@ namespace Skyrelay
                     force |= 1 << next;
                     earliest = Mathf.Min(earliest, FlightSeconds(side, TravelTime(next, to)));
                     var order = PreviewGroup(force, to, side);
-                    float window = target.Owner == 0 ? NeutralSeconds : SiegeSeconds;
+                    float window = target.Owner == 0 ? NeutralSeconds : CaptureSeconds;
                     if (order.Duration > earliest + window) break;
                     int defenders = Math.Max(target.Units + front.Support, front.Attack);
                     if (target.Owner != 0)
                     {
                         float until = Mathf.Min(front.Deadline, earliest + window);
                         // The player-side benchmark retains its original growth heuristic.
-                        float rate = target.Kind == TowerKind.Beacon ? SkyrelayBalance.Current.BeaconProduction : 1f;
-                        if (side != PlayerSide) rate *= SkyrelayBalance.Current.ProductionRate;
+                        float rate = target.Kind == TowerKind.Beacon ? Rules.BeaconProduction : 1f;
+                        if (side != PlayerSide) rate *= Rules.ProductionRate;
                         int growth = Mathf.FloorToInt(until * rate);
                         defenders += Mathf.Clamp(target.MaxUnits - target.Units, 0, growth);
                     }
@@ -210,7 +241,7 @@ namespace Skyrelay
                     var front = aiFronts[b.Index];
                     if (b.Index == destination || b.Owner == side || front.Friendly > 0 || front.OwnAttack > 0) continue;
                     if (!Preview(a.Index, b.Index, out var wave)) continue;
-                    int growth = b.Owner == 0 ? 0 : Mathf.CeilToInt((wave.Duration + SiegeSeconds) * SkyrelayBalance.Current.ProductionRate);
+                    int growth = b.Owner == 0 ? 0 : Mathf.CeilToInt((wave.Duration + CaptureSeconds) * Rules.ProductionRate);
                     if (wave.Power <= b.Units + front.Support) continue;
                     if (wave.Power <= b.Units + growth && (a.Dispatches < 2 || a.Units < 18)) continue;
                     float value = wave.Power - b.Units - wave.Duration + (b.Owner == 0 ? 1 : 5);

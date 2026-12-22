@@ -46,6 +46,8 @@ namespace Skyrelay
         readonly Material[] skies = new Material[6];
         readonly Transform sky, whale, board;
         readonly Cloudbank banks, rain, cumulus;
+        readonly Skyline skyline;
+        public float Rainfall { get; private set; }
         readonly Transform distant;
         int weather;
         float weatherStart;
@@ -131,6 +133,7 @@ namespace Skyrelay
                 banks=new Cloudbank(table,false);
                 distant=new GameObject("Far weather").transform;
                 distant.SetParent(parent,false);
+                skyline=new Skyline(distant);
                 rain=new Cloudbank(distant,true);
                 cumulus=new Cloudbank(distant,false,true);
             }
@@ -250,13 +253,18 @@ namespace Skyrelay
             color=Color.Lerp(color,new Color(.39f,.58f,.71f,.76f),cloud*.76f);
             color=Color.Lerp(color,new Color(.52f,.76f,.87f,.65f),shower);
             banks.Draw(time,color);
-            cumulus.Enable(day>.001f);
+            float gust=.5f+.5f*Mathf.Sin(age*.39f);
+            Rainfall=storm?.58f+.42f*gust:shower;
+            skyline.Draw(age,day*(1-shower),Night);
+            cumulus.Enable(day+Night>.001f);
+            if(Night>.001f)
+                cumulus.Draw(time,new Color(.105f,.24f,.46f,Night*(.21f+.12f*gust)));
             if(day>.001f)
-                cumulus.Draw(time,Color.Lerp(new Color(1,.97f,.82f,.21f*day),
+                cumulus.Draw(time,Color.Lerp(new Color(1,.97f,.82f,.38f*day),
                     new Color(.22f,.31f,.46f,1f*day),cloud+.4f*shower));
             rain.Enable(storm || shower>.001f);
             if(storm || shower>.001f)
-                rain.Draw(time,storm?new Color(.18f,.35f,.58f,.19f):new Color(.94f,1,1,.47f*shower));
+                rain.Draw(time,storm?new Color(.27f,.49f,.79f,.32f*Rainfall):new Color(.94f,1,1,.47f*shower));
         }
 
         public void Draw(Camera camera,float time,float matchTime=0)
@@ -340,6 +348,7 @@ namespace Skyrelay
         }
         public void Dispose()
         {
+            skyline?.Dispose();
             rain?.Dispose();
             cumulus?.Dispose();
             banks?.Dispose();

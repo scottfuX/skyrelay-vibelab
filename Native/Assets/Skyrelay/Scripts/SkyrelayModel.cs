@@ -104,6 +104,9 @@ namespace Skyrelay
         public const float ContactDistance = 0.65f;
 
         public readonly int Mission;
+        public readonly SkyrelayBalance Rules;
+        public bool Harbor => Mission == 20;
+        public float CaptureSeconds => Mathf.Max(.1f, Rules.SiegeWindow);
         public readonly string Title;
         public readonly List<TowerState> Towers = new List<TowerState>();
         public readonly List<FlightState> Flights = new List<FlightState>();
@@ -143,6 +146,7 @@ namespace Skyrelay
         internal MatchModel(int mission, Difficulty difficulty, bool tactical, int lesson)
         {
             Mission = mission;
+            Rules = Harbor ? SkyrelayBalance.Current.HarborRules() : SkyrelayBalance.Current;
             DifficultyLevel = difficulty;
             Map = Maps[mission];
             Title = Map.title;
@@ -211,9 +215,9 @@ namespace Skyrelay
         }
 
         // Per surviving wave. Credit only the points actually removed by each defence.
-        static AttackResult AttackAt(TowerState defender, int units, bool factory, float settlement)
+        AttackResult AttackAt(TowerState defender, int units, bool factory, float settlement)
         {
-            var cfg = SkyrelayBalance.Current;
+            var cfg = Rules;
             var hit = new AttackResult { Units = units };
             if (factory) hit.Bonus = units / Math.Max(1, cfg.FactoryUnitsPerBonus);
             if (defender.Kind == TowerKind.Guard && defender.Units > 0)
@@ -232,7 +236,7 @@ namespace Skyrelay
         float GrowthStep(TowerState tower, float dt)
         {
             if (tower.Owner == 0 || tower.FrozenUntil > Time) return 0;
-            var cfg = SkyrelayBalance.Current;
+            var cfg = Rules;
             bool inspired = tower.Owner == PlayerSide && tower.InspireUntil > Time && tower.SiegeUntil <= 0f;
             float speed = Mission == 0 ? 1f : (tower.Owner == PlayerSide ? 1f : cfg.RivalProductionBase + .09f * tower.Tier)
                 * (1f + .1f * (Rank(tower) - 1));
@@ -246,7 +250,7 @@ namespace Skyrelay
         {
             float length = Distance(Towers[from], Towers[to]);
             float duration = Mission == 0 ? length / 3f : 0.55f + length / 7.5f;
-            var cfg = SkyrelayBalance.Current;
+            var cfg = Rules;
             // Lock the route speed on dispatch, even if the flag changes mid-flight.
             bool aid = Towers[from].Owner == Towers[to].Owner;
             return duration / Mathf.Max(.1f, aid ? cfg.ReliefSpeed : cfg.MarchSpeed);
@@ -334,7 +338,7 @@ namespace Skyrelay
                 else hazards |= Path(i, to).hits.Length > 0;
             }
             var target = Towers[to];
-            float window = target.Owner == 0 ? NeutralSeconds : SiegeSeconds;
+            float window = target.Owner == 0 ? NeutralSeconds : CaptureSeconds;
             float close = target.SiegeUntil > 0 ? target.SiegeUntil - Time : deadline;
             // The HUD projects known expirations. Preserve commanders' original snapshot heuristic.
             bool pendingWall = atSettlement && target.IronWallUntil > Time && target.SiegeUntil == 0;
@@ -411,7 +415,7 @@ namespace Skyrelay
                 }
             }
             if (target.SiegeUntil == 0)
-                front.Deadline = front.FirstArrival + (target.Owner == 0 ? NeutralSeconds : SiegeSeconds);
+                front.Deadline = front.FirstArrival + (target.Owner == 0 ? NeutralSeconds : CaptureSeconds);
             return front;
         }
 
@@ -529,6 +533,11 @@ namespace Skyrelay
 
             StepCardEffects(dt, enemies);
 
+            if (Harbor)
+            {
+                HarborStep(dt, enemies);
+                return;
+            }
             aiTime -= dt;
             if (aiTime <= 0.000001f)
             {
@@ -573,7 +582,7 @@ namespace Skyrelay
                 TowerImpact?.Invoke(target.Index, flight.Side, ImpactKind.Aid);
                 return false;
             }
-            if (target.SiegeUntil <= 0f) target.SiegeUntil = Time + (target.Owner == 0 ? NeutralSeconds : SiegeSeconds);
+            if (target.SiegeUntil <= 0f) target.SiegeUntil = Time + (target.Owner == 0 ? NeutralSeconds : CaptureSeconds);
             Impact?.Invoke(flight.Position, flight.Side, ImpactKind.Contact);
             TowerImpact?.Invoke(target.Index, flight.Side, ImpactKind.Contact);
             flight.Arrived = true;
@@ -792,6 +801,11 @@ namespace Skyrelay
                     if ((sources & (1 << t.Index)) != 0 && t.Units >= capTrigger) full = true;
                 }
                 if (!full) return;
+            }
+            if (Harbor && side == 2 && Towers[bestTo].Owner != side)
+            {
+                Muster(sources, bestTo);
+                return;
             }
             SendGroup(sources, bestTo, side);
             if (DifficultyLevel == Difficulty.Admiral || Counterattack(side)) CoverFlank(side, sources, bestTo);

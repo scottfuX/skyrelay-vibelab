@@ -51,7 +51,7 @@ SubShader {
             float3 board=mul(_Board,float4(world,1)).xyz;
             half shadow=smoothstep(-.68,.83,sin(board.x*.72+board.z*.46-_Breeze*.69));
             light+=_Weather.x*diffuse*half3(.14,.056,.005);
-            light*=1-(_Weather.y*(.10+.47*shadow)+_Weather.z*.17)*half3(1,.89,.58);
+            light*=1-(_Weather.y*(.10+.47*shadow)+_Weather.z*.17+(.19*_Weather.x+.22*_Night)*shadow)*half3(1,.89,.58);
             half3 glaze = enamel*light + half3(.013,.022,.039)*(1-diffuse)*(1-.67*_Night);
             half glint = saturate(dot(n,normalize(float3(-.23,.86,-.47))));
             glaze += .105*pow(glint,18)*lerp(half3(1,.87,.62),half3(.11,.25,.51),_Night);

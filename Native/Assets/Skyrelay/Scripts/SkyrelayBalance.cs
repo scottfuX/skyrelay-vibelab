@@ -72,6 +72,22 @@ namespace Skyrelay
 
         public float EnemyCardRevealSeconds = 1.20f;        // 敌王出牌亮面悬浮展示秒数
 
+        // Private copy per pilot battle. Never leak trial values into a resumed lesson or campaign.
+        internal SkyrelayBalance HarborRules()
+        {
+            var rules = (SkyrelayBalance)MemberwiseClone();
+            rules.ProductionRate *= .8f;
+            rules.MarchSpeed *= .8f;
+            rules.SiegeWindow = 3.8f;
+            rules.GuardBlock = 4;
+            rules.FactoryUnitsPerBonus = 3;
+            rules.BeaconProduction = 2f;
+            rules.EnemyCardInitialDelayCaptain = 18;
+            rules.EnemyCardCooldownCaptain = 17;
+            rules.EnemyCardCooldownAdmiral = 15;
+            return rules;
+        }
+
         static SkyrelayBalance current;
         public static SkyrelayBalance Current => current ??= Load();
 

@@ -151,7 +151,7 @@ namespace Skyrelay
             DrawUnique(PlayerHand, Mathf.Clamp(cfg.PlayerCardsPerMatch, 0, CardCatalog.All.Length));
             int enemyCount = !Conquest ? 0 : Mathf.Clamp(cfg.EnemyCardsPerMatch, 0, CardCatalog.All.Length);
             DrawUnique(EnemyHand, enemyCount);
-            enemyCardTime = cfg.InitialDelay(DifficultyLevel);
+            enemyCardTime = Rules.InitialDelay(DifficultyLevel);
             Array.Clear(ForcedMarchUntil, 0, ForcedMarchUntil.Length);
             Array.Clear(ThunderstormUntil, 0, ThunderstormUntil.Length);
             Array.Clear(thunderstormNextTick, 0, thunderstormNextTick.Length);
@@ -372,7 +372,7 @@ namespace Skyrelay
             if (monarchSide < 0) return;
 
             if (TryEnemyCastCard(monarchSide))
-                enemyCardTime = cfg.Cooldown(DifficultyLevel);
+                enemyCardTime = Rules.Cooldown(DifficultyLevel);
             else
                 enemyCardTime = 2.0f; // Re-evaluate calmly if no good tactical moment yet.
         }

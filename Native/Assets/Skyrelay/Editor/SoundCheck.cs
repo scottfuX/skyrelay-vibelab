@@ -13,7 +13,9 @@ namespace Skyrelay.EditorTools
     [InitializeOnLoad]
     static class SoundCheck
     {
-        const int Fps=15, Shot=6*Fps, Frames=4*Shot;
+        const int Fps=15, Shot=6*Fps;
+        static readonly bool Harbor=Environment.GetEnvironmentVariable("HARBOR_FILM")=="1";
+        static readonly int Frames=Harbor?44*Fps:4*Shot;
         const string Key="Skyrelay.Music.v1", Active="Skyrelay.SoundCheck";
         const BindingFlags Flags=BindingFlags.Instance|BindingFlags.NonPublic;
         static readonly string Dir=Environment.GetEnvironmentVariable("SKYRELAY_SEQUENCE_DIR");
@@ -91,16 +93,54 @@ namespace Skyrelay.EditorTools
             Check(AudioRenderer.Start(),"No listener capture");
             mix=new BinaryWriter(File.Create(Path.Combine(Dir,"sound.raw")));
         }
+        static void Pilot()
+        {
+            int t=frame-12*Fps;
+            if(frame==0 || t==0)
+            {
+                Call("LoadMission",t<0?0:20);
+                if (t==0) HarborTrials.Deal(Read<MatchModel>("match"),101);
+                Call("RefreshVisuals",0f);
+            }
+            if(t<0) return;
+            var m=Read<MatchModel>("match");
+            Transform board=Read<Transform>("boardRoot");
+            Vector3 Point(int i)
+            {
+                var a=m.Towers[i];
+                return board.TransformPoint(new Vector3(a.Position.x,a.Height+.95f,a.Position.y));
+            }
+            if(t<=36)
+            {
+                float progress=Mathf.SmoothStep(0,1,(t-12)/15f);
+                var p=Vector3.Lerp(Point(0),Point(1),progress)+Vector3.up*(.048f*Mathf.Sin(progress*Mathf.PI));
+                Call("TestSetOpticalHandDirect",true,t<36,p,Quaternion.Euler(34,-20,-10),t>=9 && t<32?.97f:.02f,60f+t/(float)Fps);
+                Call("RefreshVisuals",0f);
+            }
+            if(t==40) Check(m.Orders==1,"pinch dispatch");
+            if(t==68) { Press(2); Press(1); }
+            if(t==108) { Press(0); Press(3); }
+            if(t==151) Call("ClickButton","pause");
+            if(t==163) { Press(2); Press(3); }
+            if(t==187) Call("ClickButton","pause");
+            if(t>=225 && (t-225)%38==0 && m.State==MatchState.Playing)
+                Debug.Log($"Pilot {t} command {HarborTrials.Command(m,1)}");
+            if(t%15==0) Debug.Log($"Pilot {t} battle {m.Time:F2} orders {m.Orders} warning {m.WarningTarget} flags {m.State}");
+        }
         static void Capture()
         {
-            int t=frame%Shot, shot=frame/Shot;
-            if(t==0) Call("LoadMission",Missions[shot]);
-            if(t==24) Select();
-            if(t==34) Press(target);
-            if(t==40) Check(Read<MatchModel>("match").Time>0,"Order failed");
-            float lean=shot==0 ? Mathf.Pow(Mathf.Sin(Mathf.PI*t/Shot),2):0;
-            cam.transform.SetPositionAndRotation(Head+new Vector3(.085f,-.028f,.022f)*lean,Quaternion.Euler(34+4*lean,0,0));
-            if(t==0) Call("RefreshVisuals",0f);
+            if(Harbor) Pilot();
+            else
+            {
+                int t=frame%Shot, shot=frame/Shot;
+                if(t==0) Call("LoadMission",Missions[shot]);
+                if(t==24) Select();
+                if(t==34) Press(target);
+                if(t==40) Check(Read<MatchModel>("match").Time>0,"Order failed");
+                float lean=shot==0 ? Mathf.Pow(Mathf.Sin(Mathf.PI*t/Shot),2):0;
+                cam.transform.SetPositionAndRotation(Head+new Vector3(.085f,-.028f,.022f)*lean,Quaternion.Euler(34+4*lean,0,0));
+                if(t==0) Call("RefreshVisuals",0f);
+            }
             cam.Render();
             RenderTexture.active=rt;
             img.ReadPixels(new Rect(0,0,img.width,img.height),0,0);

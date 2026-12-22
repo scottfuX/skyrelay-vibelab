@@ -274,13 +274,15 @@ namespace Skyrelay
 
             if (spec.Target == CardTargetMode.Global)
             {
-                hand.CardGlobalArmed = boardLocal.z > -3.75f && Mathf.Abs(boardLocal.x) < 8.2f;
+                hand.CardGlobalArmed = boardLocal.z > -3.75f && Mathf.Abs(boardLocal.x) < 8.2f &&
+                    (!hand.Optical || boardLocal.z < 5f && boardLocal.y > -1.2f && boardLocal.y < 3.6f);
                 return;
             }
 
             if (hand.Optical)
             {
-                PickNear(worldAnchor, true, out InteractiveTarget t, out _);
+                PickNear(worldAnchor, true, out InteractiveTarget t, out _, hand.Magnet);
+                hand.Magnet = t != null ? t.Index : -1;
                 if (t != null && t.Kind == InteractiveKind.Tower && match.IsValidCardTarget(hand.HeldCardKind, MatchModel.PlayerSide, t.Index))
                     hand.CardTargetTower = t.Index;
             }
@@ -358,10 +360,14 @@ namespace Skyrelay
                 }
                 else
                 {
-                    view.CurrentLocalPos = Vector3.Lerp(view.CurrentLocalPos, targetLocal, lerpT);
+                    view.CurrentLocalPos = Vector3.Lerp(view.CurrentLocalPos, targetLocal, held && dragHand.Optical ? 1f : lerpT);
                 }
                 view.Root.transform.localPosition = view.CurrentLocalPos;
-                float scale = held ? .72f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
+                bool reserved = false;
+                if (Planning)
+                    foreach (var order in match.Plans)
+                        reserved |= order.card == kind;
+                float scale = reserved ? .8f : held ? .72f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
                 view.Root.transform.localRotation = held ? ReadingAngle : TrayAngle;
                 view.FrameRenderer.sharedMaterial = (hovered || guided || held) ? cardGoldBrightMat : cardGoldMat;

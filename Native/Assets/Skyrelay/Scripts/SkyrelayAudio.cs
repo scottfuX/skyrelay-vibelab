@@ -11,7 +11,7 @@ namespace Skyrelay
         const int SpatialPoolSize = 6;
 
         const string MusicKey = "Skyrelay.Music.v1";
-        readonly AudioSource music;
+        readonly AudioSource music, wind, rain;
         bool focused = true, suspended;
         float duck;
         double pauseAfter;
@@ -57,6 +57,27 @@ namespace Skyrelay
             music.volume = 0;
             music.clip = Resources.Load<AudioClip>("FloatingHarbor");
             if (!music.clip) Debug.LogError("Missing FloatingHarbor music");
+            AudioSource Bed(AudioClip clip)
+            {
+                var source=host.AddComponent<AudioSource>();
+                source.playOnAwake=false;
+                source.loop=true;
+                source.volume=0;
+                source.priority=180;
+                source.clip=Register(clip);
+                return source;
+            }
+            float low=0, mid=0;
+            wind=Bed(MakeClip("Offshore wind",4,(i,t) =>
+            {
+                low+=.043f*(PseudoNoise(i)-low);
+                return low*(.85f-.15f*Mathf.Cos(t*1.5707963f));
+            }));
+            rain=Bed(MakeClip("Rain veil",3,(i,t) =>
+            {
+                mid+=.45f*(PseudoNoise(i+9000)-mid);
+                return mid;
+            }));
             uiSource = host.AddComponent<AudioSource>();
             uiSource.spatialBlend = 0f;
             uiSource.playOnAwake = false;
@@ -121,12 +142,12 @@ namespace Skyrelay
         {
             // Let the mixer ramp to zero before freezing the transport. During OS
             // suspension the DSP clock itself stops, so a late callback stays muted.
-            music.volume = 0;
+            wind.volume = rain.volume = music.volume = 0;
             pauseAfter = AudioSettings.dspTime + .04;
         }
 
         // One transport survives missions and restarts. Only this source follows the music switch.
-        public void Mix(float dt, bool paused, float night)
+        public void Mix(float dt, bool paused, float night, float rainfall)
         {
             if (!Application.isPlaying || !music.clip) return;
             if (!focused || suspended)
@@ -134,6 +155,15 @@ namespace Skyrelay
                 if (music.isPlaying && AudioSettings.dspTime >= pauseAfter) music.Pause();
                 return;
             }
+            void Weather(AudioSource source,float level)
+            {
+                if(paused || duck>0) level*=.38f;
+                source.volume=Mathf.MoveTowards(source.volume,level,dt*.023f);
+                if(source.volume>0 && !source.isPlaying) source.Play();
+                if(source.volume==0 && source.isPlaying) source.Stop();
+            }
+            Weather(wind,.013f+.011f*rainfall);
+            Weather(rain,.014f*rainfall);
             float target = paused || !MusicEnabled ? 0 : Mathf.Lerp(.077f,.055f,night);
             if (duck>0)
             {
@@ -494,6 +524,8 @@ namespace Skyrelay
         public void Dispose()
         {
             if (music) music.Stop();
+            if (rain) rain.Stop();
+            if (wind) wind.Stop();
             for (int i = 0; i < clips.Count; i++)
             {
                 if (clips[i] == null) continue;
