@@ -58,7 +58,14 @@ namespace Skyrelay.EditorTools
                     Snap("Menu");
                     Call("ClickButton","map");
                     var sky=game.transform.Find("Cloud sea").GetChild(0).GetComponent<Renderer>().sharedMaterial;
-                    Call("RefreshVisuals",12f);
+                    Call("RefreshVisuals",11f);
+                    var whale=game.transform.Find("Far weather/Whale");
+                    float range=Vector3.Distance(whale.position,head);
+                    if (range<5.3f || range>5.5f) throw new Exception("Whale pass "+range);
+                    Snap("NearLeft",-.032f);
+                    Snap("NearRight",.032f);
+                    Debug.Log($"PASS near whale distance {range:F3}m");
+                    Call("RefreshVisuals",1f);
                     Snap("Cloud");
                     Vector4 weight=sky.GetVector("_Weather");
                     if(weight.y<.99f) throw new Exception("cloud transition");

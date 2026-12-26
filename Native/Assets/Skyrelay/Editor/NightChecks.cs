@@ -129,6 +129,14 @@ namespace Skyrelay.EditorTools
                         if (keep) break;
                     }
                     if (!keep) throw new Exception("Missing "+name);
+                    var inspected = Field<MatchModel>("match");
+                    int tower = keep.parent.GetComponent<InteractiveTarget>().Index;
+                    if (!inspected.VisibleTo(1,tower))
+                    {
+                        inspected.TestSetHands(new[]{CardKind.ScoutFlare},null);
+                        Require(inspected.CastCard(1,0,tower),"open sight");
+                        Call("RefreshVisuals",0f);
+                    }
                     Transform part=keep.Find(kinds[index++]);
                     Require(part && !part.GetComponent<Collider>(),name+" attachment");
                     Vector3 start=part.localPosition;

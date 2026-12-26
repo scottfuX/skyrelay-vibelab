@@ -9,12 +9,13 @@ const portOnly=process.argv.includes('--port')
 const require=createRequire(web+'package.json')
 const {chromium}=require('playwright-core')
 const {createServer}=await import(require.resolve('vite'))
-const server=await createServer({root:web,cacheDir:fileURLToPath(new URL('../../build/skyrelay-vite/',import.meta.url)),server:{host:'127.0.0.1',watch:null,hmr:false},
+const server=await createServer({root:web,cacheDir:fileURLToPath(new URL('../Library/skyrelay-vite/',import.meta.url)),server:{host:'127.0.0.1',watch:null,hmr:false},
   plugins:[{name:'bake',transform(code,id){
     // Use a fixed tangent plane per cloud so cubemap edges agree.
     if(id.endsWith('/voyage.js'))return code
       .replace('gate.scale.setScalar(portrait ? .64 : 1)','gate.scale.setScalar(.43)')
       .replace('pose.scale.setScalar(i===0?1.2:.92)','pose.scale.setScalar(i===0?.54:.39)')
+      .replace('sail(port || region===2,','sail(false,')
       .replace('weather(region)','weather(0)') // Rain moves in the native scene.
     if(id.endsWith('/horizon.js'))return code
       // A shallow horizon, smaller ranges and more aerial perspective for the level tabletop.
@@ -24,7 +25,10 @@ const server=await createServer({root:web,cacheDir:fileURLToPath(new URL('../../
       .replace('position.x+sector','2.*position.x+sector')
       .replace('.59:.26','.74:.54')
       .replace('.77 : .92','.63 : .72')
-      .replace('balloon.scale.setScalar(.69)','balloon.scale.setScalar(.33)')
+      // Native animates the flock and aircraft in tracking space.
+      .replace('fly(time,pitch,night)','')
+      .replace('const fly=swifts(scene)','')
+      .replace('balloon.visible=region<3 && !mode','balloon.visible=false')
       .replace('high?54:low?26:34','high?67:low?39:45')
       .replace('material,86','material,144')
       .replace('i>=51','i>=73')

@@ -135,17 +135,21 @@ namespace Skyrelay.EditorTools
             var relief = new MatchModel(15);
             relief.Send(0, 2, 1);
             Require(relief.Goal.Delivered == 0 && relief.Towers[6].Units == 18, "Opening supply counted before arrival");
-            relief.Tick(3.9f);
-            Require(relief.Goal.Delivered == 10 && relief.Towers[2].SiegeUntil > 0, "Opening siege or relief count wrong");
+            float eta = 0;
+            foreach (var flight in relief.Flights) eta = Mathf.Max(eta,relief.RemainingSeconds(flight));
+            relief.Tick(eta+.08f);
+            Require(relief.Goal.Delivered == 11 && relief.Towers[2].SiegeUntil > 0, "Opening siege or relief count wrong");
             relief.Time = 44.9f;
             relief.Tick(.2f);
             Require(relief.State == MatchState.Lost, "Relief deadline ignored");
             var saved = new MatchModel(15);
-            for (int i = 0; i < 6 && saved.State != MatchState.Won; i++)
+            saved.Reinforced += (tower,units) => Debug.Log($"Relief arrived at {saved.Time:F2}, tower {tower}, units {units}");
+            for (int i = 0; i < 15 && saved.State is MatchState.Ready or MatchState.Playing; i++)
             {
-                saved.Send(0, 2, 1);
+                Debug.Log($"Relief t={saved.Time:F2} sent={saved.Send(0,2,1)} orders={saved.Orders} delivered={saved.Goal.Delivered}");
                 saved.Tick(3);
             }
+            Debug.Log($"Relief result {saved.State} {saved.Time:F2} delivered={saved.Goal.Delivered}");
             Require(saved.State == MatchState.Won && saved.Goal.Delivered >= BattleGoal.Supplies, "Timely relief did not win");
         }
     }

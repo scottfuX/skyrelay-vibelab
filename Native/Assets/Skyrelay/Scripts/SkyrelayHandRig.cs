@@ -7,7 +7,7 @@ namespace Skyrelay
     public sealed partial class SkyrelayGame
     {
         const string SkinKey = "Skyrelay.HandSkin.v1";
-        static readonly string[] SkinNames = { "白瓷舰长", "碧海星使", "赤焰龙骑" };
+        static readonly string[] SkinNames = { "白瓷舰长", "碧海星使", "赤焰龙骑", "猫爪" };
         int skin;
         Transform samples;
         SkyrelayHandRig sampleLeft, sampleRight;
@@ -32,11 +32,12 @@ namespace Skyrelay
             samples = new GameObject("Glove display").transform;
             SkyrelayHandRig Display(bool right)
             {
-                var rig = new SkyrelayHandRig(samples, right ? "Right sample" : "Left sample", Mint);
+                var rig = new SkyrelayHandRig(samples, right ? "Right sample" : "Left sample", Mint, showPalm: !right);
                 float sign = right ? 1 : -1;
-                rig.ApplySkin(skin);
+                rig.ApplySkin(0);
                 rig.UpdateFromSyntheticPose(right, new Vector3(sign * .049f, 0, .054f),
                     Quaternion.Euler(0, -sign * 14, 0), .08f, false, false, Mint, Mint, Honey);
+                rig.ApplySkin(skin);
                 return rig;
             }
             sampleLeft = Display(false);
@@ -88,7 +89,13 @@ namespace Skyrelay
         static readonly int MiddleProxIdx = XRHandJointID.MiddleProximal.ToIndex();
         static readonly int LittleProxIdx = XRHandJointID.LittleProximal.ToIndex();
 
-        readonly GameObject root;
+        readonly GameObject root, classic;
+        TabbyPaw paw;
+        bool tabby, rightHand, synthetic;
+        float syntheticPinch;
+        Quaternion syntheticRotation;
+        Vector3 syntheticCenter;
+        readonly bool showPalm;
         readonly Transform[] jointNodes = new Transform[JointCount];
         readonly Transform[] boneNodes = new Transform[Bones.Length];
         readonly Transform palmPlate, wristCuff, thumbGlow, indexGlow, compass, wings;
@@ -104,8 +111,9 @@ namespace Skyrelay
         public Vector3 PinchCenterWorld => (worldJoints[IndexTipIdx] + worldJoints[ThumbTipIdx]) * 0.5f;
         public Vector3 PalmWorld => worldJoints[PalmIdx];
 
-        public SkyrelayHandRig(Transform parent, string name, Color accent)
+        public SkyrelayHandRig(Transform parent, string name, Color accent, bool showPalm=false)
         {
+            this.showPalm = showPalm;
             root = new GameObject(name);
             root.transform.SetParent(parent, false);
 
@@ -127,23 +135,25 @@ namespace Skyrelay
             palmMesh = ClonePrimitive(PrimitiveType.Sphere);
             cuffMesh = ClonePrimitive(PrimitiveType.Sphere);
 
+            classic = new GameObject("Glove");
+            classic.transform.SetParent(root.transform,false);
             for (int i = 0; i < JointCount; i++)
             {
-                var node = Visuals.MeshObject("J" + i, jointMesh, root.transform, Vector3.zero, Vector3.one * (JointRadii[i] * 2f), enamelSkin);
+                var node = Visuals.MeshObject("J" + i, jointMesh, classic.transform, Vector3.zero, Vector3.one * (JointRadii[i] * 2f), enamelSkin);
                 jointNodes[i] = node.transform;
             }
             for (int i = 0; i < Bones.Length; i++)
             {
-                var node = Visuals.MeshObject("B" + i, boneMesh, root.transform, Vector3.zero, Vector3.one, enamelSkin);
+                var node = Visuals.MeshObject("B" + i, boneMesh, classic.transform, Vector3.zero, Vector3.one, enamelSkin);
                 boneNodes[i] = node.transform;
             }
-            palmPlate = Visuals.MeshObject("PalmPlate", palmMesh, root.transform, Vector3.zero, new Vector3(.068f, .016f, .068f), enamelSkin).transform;
-            wristCuff = Visuals.MeshObject("WristCuff", cuffMesh, root.transform, Vector3.zero, new Vector3(.052f, .012f, .036f), enamelCuff).transform;
+            palmPlate = Visuals.MeshObject("PalmPlate", palmMesh, classic.transform, Vector3.zero, new Vector3(.068f, .016f, .068f), enamelSkin).transform;
+            wristCuff = Visuals.MeshObject("WristCuff", cuffMesh, classic.transform, Vector3.zero, new Vector3(.052f, .012f, .036f), enamelCuff).transform;
 
-            thumbGlow = Visuals.Primitive(PrimitiveType.Sphere, "ThumbGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
+            thumbGlow = Visuals.Primitive(PrimitiveType.Sphere, "ThumbGlow", classic.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
             RemoveCollider(thumbGlow);
             thumbGlow.gameObject.SetActive(false);
-            indexGlow = Visuals.Primitive(PrimitiveType.Sphere, "IndexGlow", root.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
+            indexGlow = Visuals.Primitive(PrimitiveType.Sphere, "IndexGlow", classic.transform, Vector3.zero, Vector3.one * .0145f, tipGlowMat).transform;
             RemoveCollider(indexGlow);
             indexGlow.gameObject.SetActive(false);
 
@@ -178,6 +188,21 @@ namespace Skyrelay
 
         public void ApplySkin(int skin)
         {
+            tabby = skin == 3;
+            classic.SetActive(!tabby);
+            if (tabby) paw ??= new TabbyPaw(root.transform);
+            paw?.Show(tabby);
+            // Both sides on the fitting stand. Live hands follow their joints.
+            if (showPalm)
+            {
+                root.transform.localRotation = tabby ? Quaternion.Euler(0,0,180) : Quaternion.identity;
+                root.transform.localPosition = tabby ? new Vector3(-.114f,.052f,0) : Vector3.zero;
+            }
+            if (tabby)
+            {
+                if (Visible) UpdatePaw();
+                return;
+            }
             Color baseColor = skin switch
             {
                 1 => new Color(.06f, .54f, .64f),
@@ -234,6 +259,8 @@ namespace Skyrelay
                 SetVisible(false);
                 return false;
             }
+            synthetic = false;
+            rightHand = hand.handedness == Handedness.Right;
             int validCount = 0;
             for (int i = 0; i < JointCount; i++)
             {
@@ -256,6 +283,13 @@ namespace Skyrelay
                 SetVisible(false);
                 return false;
             }
+            if (tabby && (!jointValid[WristIdx] || !jointValid[IndexProxIdx] ||
+                !jointValid[MiddleProxIdx] || !jointValid[LittleProxIdx] ||
+                !jointValid[2] || !jointValid[3] || !jointValid[4] || !jointValid[8] || !jointValid[9]))
+            {
+                SetVisible(false);
+                return false;
+            }
             if (jointValid[WristIdx])
             {
                 float span = Vector3.Distance(worldJoints[WristIdx], worldJoints[IndexTipIdx]);
@@ -271,9 +305,22 @@ namespace Skyrelay
 
         public void UpdateFromSyntheticPose(bool isRight, Vector3 pinchCenterWorld, Quaternion handRotWorld, float pinchStrength, bool hovering, bool pinching, Color baseAccent, Color activeMint, Color hoverGold)
         {
+            rightHand = isRight;
             BuildSyntheticJoints(isRight, pinchCenterWorld, handRotWorld, Mathf.Clamp01(pinchStrength), worldJoints);
+            synthetic = true;
+            syntheticPinch = Mathf.Clamp01(pinchStrength);
+            syntheticRotation = handRotWorld;
+            syntheticCenter = pinchCenterWorld;
             for (int i = 0; i < JointCount; i++) jointValid[i] = true;
             ApplyPoseToVisuals(hovering, pinching, pinchStrength, baseAccent, activeMint, hoverGold);
+        }
+
+        void UpdatePaw()
+        {
+            if (synthetic)
+                paw.Profile(syntheticCenter,syntheticRotation,syntheticPinch,jointValid,rightHand);
+            else
+                paw.Pose(worldJoints,jointValid,rightHand);
         }
 
         // Generates anatomically natural 26-joint world positions with thumb & index meeting at pinchCenterWorld.
@@ -327,6 +374,11 @@ namespace Skyrelay
         void ApplyPoseToVisuals(bool hovering, bool pinching, float pinchStrength, Color baseAccent, Color activeMint, Color hoverGold)
         {
             SetVisible(true);
+            if (tabby)
+            {
+                UpdatePaw();
+                return;
+            }
             for (int i = 0; i < JointCount; i++)
             {
                 bool active = jointValid[i] && i != PalmIdx;
@@ -395,6 +447,7 @@ namespace Skyrelay
                 if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
                 else UnityEngine.Object.DestroyImmediate(obj);
             }
+            paw?.Dispose();
             Drop(enamelSkin);
             Drop(enamelCuff);
             Drop(tipGlowMat);

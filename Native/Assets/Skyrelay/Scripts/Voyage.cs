@@ -44,7 +44,7 @@ namespace Skyrelay
         readonly Material enamel = new Material(Resources.Load<Shader>("Enamel"));
         readonly Material whaleSkin,water;
         readonly Material[] skies = new Material[6];
-        readonly Transform sky, whale, board;
+        readonly Transform sky, whale, board, packet, screw;
         readonly Cloudbank banks, rain, cumulus;
         readonly Skyline skyline;
         public float Rainfall { get; private set; }
@@ -82,6 +82,7 @@ namespace Skyrelay
                 }
                 var mesh=new Mesh {name=name,vertices=points,colors=colors,triangles=indices};
                 mesh.RecalculateNormals();
+                if (name=="Whale") mesh.bounds=new Bounds(Vector3.left*.6f,new Vector3(11,6,7));
                 mesh.UploadMeshData(true);
                 meshes.Add(name,mesh);
             }
@@ -95,6 +96,12 @@ namespace Skyrelay
             bool glass=Mathf.Abs(c.g-.63f)<.02f && c.b>.6f && c.r<.08f;
             switch(name)
             {
+                case "Packet":
+                    if(gold && c.b<.1f && p.y<-.8f) c.a=1;
+                    break;
+                case "Whale":
+                    if(gold || c.g>.86f && c.b>.85f) c.a=.48f;
+                    break;
                 case "Steward":
                     if(c.b>.65f && c.r<.5f) c.r=2;
                     break;
@@ -130,10 +137,17 @@ namespace Skyrelay
             board=table;
             if (board)
             {
+                LoadPack("Airliner");
                 banks=new Cloudbank(table,false);
                 distant=new GameObject("Far weather").transform;
                 distant.SetParent(parent,false);
                 skyline=new Skyline(distant);
+                packet=Part("Packet",distant,Vector3.zero,1.06f);
+                screw=Part("Screw",packet,Vector3.left*2.26f,1);
+                var air=new MaterialPropertyBlock();
+                air.SetVector("_Depth",Vector4.zero);
+                packet.GetComponent<Renderer>().SetPropertyBlock(air);
+                screw.GetComponent<Renderer>().SetPropertyBlock(air);
                 rain=new Cloudbank(distant,true);
                 cumulus=new Cloudbank(distant,false,true);
             }
@@ -151,7 +165,7 @@ namespace Skyrelay
                 skies[i]=new Material(horizon);
                 face.GetComponent<Renderer>().sharedMaterial=skies[i];
             }
-            whale=Part("Whale",distant ? distant : sky,Vector3.zero,.134f);
+            whale=Part("Whale",distant ? distant : sky,Vector3.zero,.48f);
             whaleSkin=new Material(enamel);
             whale.GetComponent<Renderer>().sharedMaterial=whaleSkin;
             whaleSkin.SetFloat("_Swim",.85f);
@@ -176,7 +190,7 @@ namespace Skyrelay
                 skies[i].mainTexture=Face(region);
                 skies[i].SetTexture("_Midnight",harbor?Face(4):null);
             }
-            whale.gameObject.SetActive(harbor);
+            whale.gameObject.SetActive(board || harbor);
             rain?.Enable(region==4);
             previousDusk=-1;
             Lighting(0);
@@ -198,6 +212,7 @@ namespace Skyrelay
             enamel.SetFloat("_Night",Night);
             enamel.SetFloat("_Lamps",Mathf.Lerp(dusk*.58f,1,Night));
             whaleSkin.SetFloat("_Night",Night);
+            whaleSkin.SetFloat("_Lamps",Night);
             water.color=Color.Lerp(new Color(.32f,.85f,1),new Color(.12f,.38f,.62f),Night);
             var skyTint=Vector3.Lerp(new Vector3(.75f,.83f,.955f),new Vector3(.125f,.193f,.345f),Night);
             if(cycling) skyTint=Vector3.Scale(skyTint,Vector3.Lerp(Vector3.one,new Vector3(1,.52f,.34f),dusk*(1-Night)));
@@ -213,9 +228,9 @@ namespace Skyrelay
         }
 
         // Anchor only when tracking is placed or reset. Leaning doesn't tow the clouds.
-        public void AnchorWeather(Vector3 head)
+        public void AnchorWeather(Vector3 head, float yaw=0)
         {
-            if(distant) distant.position=head;
+            if(distant) distant.SetPositionAndRotation(head,Quaternion.Euler(0,yaw,0));
             anchored=true;
         }
 
@@ -283,9 +298,23 @@ namespace Skyrelay
             enamel.SetFloat("_Breeze", time);
             whaleSkin.SetFloat("_Breeze", time);
 
-            float a=time*.053f-.74f;
-            whale.localPosition=new Vector3(Mathf.Sin(a)*15,.94f+.51f*Mathf.Sin(2*a),Mathf.Cos(a)*15);
-            whale.localRotation=Quaternion.Euler(0,a*Mathf.Rad2Deg,6*Mathf.Cos(4*a));
+            if (packet)
+            {
+                float age=time-weatherStart;
+                float heading=.57f-.075f*age;
+                packet.localPosition=new Vector3(18*Mathf.Sin(heading),-1.1f+.42f*Mathf.Sin(age*.98f),18*Mathf.Cos(heading));
+                packet.localRotation=Quaternion.Euler(9,heading*Mathf.Rad2Deg+160,4*Mathf.Sin(age));
+                screw.localRotation=Quaternion.Euler(age*283,0,0);
+            }
+
+            // A closed circuit around the tracking origin. Slow down through the
+            // nearest arc and orient the nose along the analytic tangent.
+            float phase=(time-weatherStart-11f)*(2*Mathf.PI/54f);
+            float a=phase-.43f*Mathf.Sin(phase);
+            float c=Mathf.Cos(a), sn=Mathf.Sin(a), k=1-c;
+            float yaw=-Mathf.Atan2((6-14*k)*sn,17*c)*Mathf.Rad2Deg;
+            whale.localPosition=new Vector3(17*sn,.025f+.21f*Mathf.Sin(time*.91f),5.4f+6*k-7*k*k);
+            whale.localRotation=Quaternion.Euler(9*Mathf.Sin(time*.78f),yaw,6*Mathf.Cos(time*.91f));
         }
         public Transform Part(string name,Transform parent,Vector3 at,float size,float yaw=0)
         {

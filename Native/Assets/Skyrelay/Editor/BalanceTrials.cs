@@ -21,7 +21,7 @@ namespace Skyrelay.EditorTools
             for (int seed=8513; seed<8537; seed++)
                 foreach (int side in new[]{1,2})
                 {
-                    foreach (var card in CardCatalog.All)
+                    foreach (var card in CardCatalog.All.Where(k=>k<=CardKind.Thunderstorm))
                         foreach (string timing in new[]{"none","early","fit"})
                             Card(log, seed, side, card, timing, true);
                     foreach (int first in new[]{1,3,5})
@@ -35,14 +35,15 @@ namespace Skyrelay.EditorTools
                         Card(log,seed,side,CardKind.IronWall,timing,true,true);
                 }
             // Explicitly play to objective 15 rather than treating it as conquest.
-            int wins=0;
+            int wins=0, attempts=0;
             for (int i=0;i<CardCatalog.All.Length;i++)
                 for(int j=0;j<i;j++)
                     for(int k=0;k<j;k++)
                     {
+                        attempts++;
                         var m=new MatchModel(15);
                         m.TestSetHands(null,new[]{CardCatalog.All[i],CardCatalog.All[j],CardCatalog.All[k]});
-                        for(int n=0;n<6 && m.State!=MatchState.Won;n++)
+                        for(int n=0;n<15 && m.State is MatchState.Ready or MatchState.Playing;n++)
                         {
                             m.Send(0,2,1);
                             m.Tick(3);
@@ -50,8 +51,8 @@ namespace Skyrelay.EditorTools
                         if(m.State==MatchState.Won) wins++;
                         Debug.Log($"Convoy {i}{j}{k} {m.State} at {m.Time:F2} supplied {m.Goal.Delivered}");
                     }
-            Debug.Log($"Convoy wins {wins}/20");
-            Require(wins==20);
+            Debug.Log($"Convoy wins {wins}/{attempts}");
+            Require(wins==attempts);
         }
 
         public static void Run()
@@ -70,7 +71,7 @@ namespace Skyrelay.EditorTools
                 foreach (int side in new[]{1,2})
                 {
                     if (seed >= start+24) break;
-                    foreach (var card in CardCatalog.All)
+                    foreach (var card in CardCatalog.All.Where(k=>k<=CardKind.Thunderstorm))
                         foreach (string timing in new[]{"none","early","fit"})
                             Card(log, seed, side, card, timing);
                     foreach(var kind in (TowerKind[])Enum.GetValues(typeof(TowerKind)))

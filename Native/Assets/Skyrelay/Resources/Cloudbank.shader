@@ -38,7 +38,7 @@ SubShader {
             v.vertex.z+=.54*cos(phase);
             o.tint.rgb*=.81+.34*v.uv.y;
             if(v.motion.x>15) o.uv.x=-o.uv.x;
-            o.tint.a*=v.motion.w*(.89+.11*cos(phase*2));
+            o.tint.a*=v.motion.w*(.59+.062*cos(phase*2));
             o.vertex=UnityObjectToClipPos(v.vertex);
             return o;
         }

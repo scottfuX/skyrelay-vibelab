@@ -28,10 +28,19 @@ SubShader {
             float t=_Flight.x;
             float4 m=v.motion;
             if (m.x<.5) {
-                float u=frac((t+3)/39)*39;
-                v.position.x+=u*2.6-29;
-                v.position.y+=.84*sin(u*.56)+m.z*(.47+sin(t*6.2+m.y));
-                o.color=half4(.016,.065,.11,.89*_Flight.y*saturate(min(u,25-u)));
+                float rank=floor((m.y+1)*.5);
+                float side=frac(.5*m.y)*4-1;
+                float phase=t*.29-1.08-rank*.075;
+                float glide=smoothstep(-.6,.12,sin(t*1.58+m.y*.45));
+                float3 p=v.position.xyz;
+                p.y+=m.z*(glide*sin(t*8.3+m.y*1.91)+.16);
+                float yaw=atan2(-5*sin(phase),12*cos(phase));
+                float bank=.52*sin(phase)+.14*sin(t*1.7+m.y);
+                p.yz=float2(p.y*cos(bank)-p.z*sin(bank),p.y*sin(bank)+p.z*cos(bank));
+                p.xz=float2(p.x*cos(yaw)-p.z*sin(yaw),p.x*sin(yaw)+p.z*cos(yaw));
+                v.position.xyz=p+float3(12*sin(phase),-2+.83*cos(phase*2)+side*rank*.34+.28*sin(t*2+m.y),
+                    21+5*cos(phase)+side*rank*.63);
+                o.color=half4(lerp(half3(.014,.045,.096),half3(.48,.74,.91),_Flight.z),.94);
             } else if (m.x<1.5) {
                 o.color=half4(1,.53,.155,m.w*_Flight.z*(.73+.24*sin(m.y+t*.88)));
             } else {

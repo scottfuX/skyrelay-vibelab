@@ -29,6 +29,7 @@ namespace Skyrelay.EditorTools
                 return Read<MatchModel>("match");
             }
             Call("Start");
+            Call("SetSkin",3,false);
             Call("TestEnableGiantTabletop",new Vector3(0,1.56f,0),0f);
             Transform board=Read<Transform>("boardRoot");
             object hand=Read<object>("rightHand");
@@ -148,7 +149,7 @@ namespace Skyrelay.EditorTools
                 control.Send(0,1,1);
                 Stay(Tower(0),0,40);
                 Stay(Tower(0),.96f,16);
-                Check(!Slow(),"campaign clock leaked");
+                Check(Slow(),"campaign hold failed");
                 Button("pause");
                 Call("AdvanceBattle",1f);
                 Check(control.Time==0,"classic pause");

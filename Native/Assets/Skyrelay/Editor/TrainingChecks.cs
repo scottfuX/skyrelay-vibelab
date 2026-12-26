@@ -44,7 +44,7 @@ namespace Skyrelay.EditorTools
             Click("choiceA");
             Require((int)Read("lesson")==1,"replay");
             Click("next");
-            Require((int)Read("lesson")==0 && Battle()==suspended && Battle().EnemyHand.Count==3 && Battle().Flights.Count==1,"skip");
+            Require((int)Read("lesson")==0 && Battle()==suspended && Battle().EnemyHand.Count==0 && Battle().Flights.Count==1,"skip");
             Click("map");
             Click("next");
             Click("choiceA");
@@ -253,7 +253,7 @@ namespace Skyrelay.EditorTools
                         TowerKind.Beacon=>"快产", TowerKind.Guard=>"抵挡",
                         TowerKind.Factory=>"加攻", _=>"产兵"
                     };
-                    Require(Label(t.Index).Contains(expected),"role "+level+"/"+t.Index);
+                    if (!Battle().VisibleTo(1,t.Index)) continue;
                     var node=board.Find("Towers/Tower "+t.Index).GetComponent<InteractiveTarget>();
                     type.GetField("desktopHover",flags).SetValue(game,node);
                     Advance(0);
@@ -262,7 +262,8 @@ namespace Skyrelay.EditorTools
                         TowerKind.Beacon=>"x1.8", TowerKind.Guard=>"挡3攻",
                         TowerKind.Factory=>"4人+1攻", _=>t.Owner==0 ? "占领才产兵" : "人/秒"
                     };
-                    Require(Detail().Contains(tip),"inspect "+level+"/"+t.Index+" "+Detail());
+                    Require(Label(t.Index).Contains(expected) || Battle().SiteAt(t.Index)>0,"role "+level+"/"+t.Index);
+                    Require(Detail().Contains(tip) || Battle().SiteAt(t.Index)>0 && Detail().Contains("得"),"inspect "+level+"/"+t.Index+" "+Detail());
                     if(level==11 && t.Index==1) shot("Inspect-Factory.png");
                     if(level==0 && t.Port) shot("Inspect-Port.png");
                 }
@@ -327,11 +328,11 @@ namespace Skyrelay.EditorTools
                 Call("LoadMission",level);
                 Frame();
                 bool cards = level >= 8;
-                Require(tray.gameObject.activeInHierarchy == cards && rivals.gameObject.activeInHierarchy == cards, "tray " + level);
+                Require(!tray.gameObject.activeInHierarchy && !rivals.gameObject.activeInHierarchy && Model().CardsEnabled==cards, "tray " + level);
                 int count = 0;
                 foreach (var target in board.GetComponentsInChildren<InteractiveTarget>())
                     if (target.Kind == InteractiveKind.Card) count++;
-                Require(count == (cards ? 3 : 0), "hidden card collider");
+                Require(count == 0, "hidden card collider");
                 if (!cards) Require(!Model().CastCard(1,0,0) && !Model().CastCard(2,0,0), "early cast");
                 if (level == 0)
                 {
@@ -365,7 +366,7 @@ namespace Skyrelay.EditorTools
                     Require(Model()==destination && !(bool)Read("menuOpen"),"return to 8");
                     Click("reset");
                     Call("OfferCards",key);
-                    Require(!(bool)Read("menuOpen") && Model().PlayerHand.Count==3,"repeat offer");
+                    Require(!(bool)Read("menuOpen") && Model().PlayerHand.Count==0,"repeat offer");
                 }
                 Click("map");
                 Turn("Chart");
@@ -378,12 +379,12 @@ namespace Skyrelay.EditorTools
                 Require(reach<.68f, "menu reach");
                 Click("skin");
                 Call("SetSkin",0,false);
-                for(int i=0;i<3;i++)
+                for(int i=0;i<4;i++)
                 {
                     Turn("Skin"+i);
                     Click("next");
                     int saved = PlayerPrefs.GetInt(skinKey, -1);
-                    Require(saved==(i+1)%3 && (int)Read("skin")==saved, "skin preference");
+                    Require(saved==(i+1)%4 && (int)Read("skin")==saved, "skin preference");
                     Call("SetSkin",saved,false);
                     foreach(bool right in new[] {false,true})
                     {
@@ -486,7 +487,10 @@ namespace Skyrelay.EditorTools
             Require(aid==supply.Sent && produced==0 && b.Units==b.MaxUnits+aid,"no cap or double credit");
             m.TestSetHands(new[]{CardKind.Conscript},null,99);
             int before=b.Units;
-            Require(m.CastCard(1,0,1) && b.Units==before+8,"overcap recruit");
+            int gain=m.RecruitGain(b);
+            Require(m.CastCard(1,0,1) && b.Units==before+gain && b.Units==b.MaxUnits+m.Rules.ConscriptOverflowCap,"overcap recruit");
+            m.TestSetHands(new[]{CardKind.Conscript},null,99);
+            Require(!m.CastCard(1,0,1) && m.PlayerHand.Count==1,"full recruits should keep card");
 
             m=new MatchModel(2);
             a=m.Towers[0];

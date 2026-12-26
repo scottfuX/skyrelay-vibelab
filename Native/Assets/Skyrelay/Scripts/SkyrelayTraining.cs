@@ -45,7 +45,7 @@ namespace Skyrelay
         string offerKey;
         int lesson;
         MatchModel suspendedMatch;
-        bool suspendedPause;
+        bool suspendedPause, suspendedNear;
         int guideSource, guideTarget;
         CardKind? guideCard;
         string instruction;
@@ -54,7 +54,7 @@ namespace Skyrelay
 
         static string ButtonIcon(string action) => action switch
         {
-            "skin" => "group", "align" => "target", "choiceA" => "map", "choiceB" => "next", _ => action
+            "chapter" => "next", "advance" => "next", "skin" => "group", "align" => "target", "choiceA" => "map", "choiceB" => "next", _ => action
         };
 
         void OfferCards(string key)
@@ -106,6 +106,7 @@ namespace Skyrelay
             {
                 suspendedMatch = match;
                 suspendedPause = paused;
+                suspendedNear = nearControl;
             }
             lesson = number;
             mission = lesson >= 3 ? 2 : 4;
@@ -144,6 +145,7 @@ namespace Skyrelay
                 mission = match.Mission;
                 MountBoard(true);
                 paused = suspendedPause;
+                nearControl = suspendedNear;
             }
         }
 

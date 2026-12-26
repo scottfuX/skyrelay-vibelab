@@ -10,7 +10,7 @@ namespace Skyrelay
 
         internal bool Plan(int sources, int target, CardKind? card)
         {
-            if (!Harbor || Plans.Count >= 4) return false;
+            if (Mission < FirstCardMission || Plans.Count >= 4) return false;
             if (card.HasValue)
             {
                 if (!PlayerHand.Contains(card.Value) || !IsValidCardTarget(card.Value, 1, target)) return false;
@@ -20,7 +20,7 @@ namespace Skyrelay
                 if (PreviewGroup(sources, target, 1).Routes == 0) return false;
                 sources = Eligible(sources, 1) & ~(1 << target);
                 foreach (var tower in Towers)
-                    if (Path(tower.Index,target).blocked) sources &= ~(1 << tower.Index);
+                    if ((sources & (1 << tower.Index)) != 0 && !RouteOpen(1,tower.Index,target)) sources &= ~(1 << tower.Index);
             }
             // One reservation per tower and per unique card. Previews use the current board.
             foreach (var order in Plans)
@@ -39,7 +39,13 @@ namespace Skyrelay
                     // Earlier casts shift the tray. Resolve by identity at the point of use.
                     if (CastCard(1, PlayerHand.IndexOf(order.card.Value), order.target)) done++;
                 }
-                else if (SendGroup(order.sources, order.target, 1) > 0) done++;
+                else if (VisibleTo(1,order.target))
+                {
+                    int valid = Eligible(order.sources,1);
+                    foreach (var t in Towers)
+                        if ((valid & (1 << t.Index)) != 0 && !RouteOpen(1,t.Index,order.target)) valid &= ~(1 << t.Index);
+                    if (valid != 0 && SendGroup(valid,order.target,1) > 0) done++;
+                }
             }
             Plans.Clear();
             return done;
@@ -48,11 +54,11 @@ namespace Skyrelay
 
     public sealed partial class SkyrelayGame
     {
-        bool Planning => paused && match.Harbor && !Finished;
-        bool HoldsOrder(HandState h) => h.Optical && h.HasPose && h.Trigger &&
-            (h.CardDragging || IsDraggingTower(h) && match.CanDispatch(h.PressSource,1));
-        bool SlowOrder => match.Harbor && !paused && !menuOpen && !grabbing && !Finished &&
-            (HoldsOrder(leftHand) || HoldsOrder(rightHand));
+        bool Planning => paused && Advanced && !Finished;
+        bool HoldsOrder(HandState h) => h.HasPose && h.Trigger &&
+            (h.CardDragging || Selected(h.PressSource) && match.CanDispatch(h.PressSource,1));
+        bool SlowOrder => Advanced && !paused && !menuOpen && !grabbing && !Finished &&
+            (HoldsOrder(leftHand) || HoldsOrder(rightHand) || gathering);
 
         void AdvanceBattle(float dt)
         {
@@ -95,7 +101,7 @@ namespace Skyrelay
             if (match.WarningTarget >= 0)
                 status += $"  敌军集结 {Mathf.Max(0, match.LaunchAt-match.Time):F1}s";
             if (status.Length == 0)
-                status = match.State == MatchState.Ready ? "捏住减速  ·  暂停预排" : "红线预警  ·  冰封可阻止出兵";
+                status = match.State == MatchState.Ready ? "捏住减速  ·  暂停预排" : "红线预警 · 合兵增援";
             goalText.text = status;
         }
     }

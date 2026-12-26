@@ -11,7 +11,8 @@ namespace Skyrelay
         IronWall,     // 铁壁（国策 · 指向己方塔）
         Skyfire,      // 天火（天象 · 指向敌方/中立塔）
         FrostSeal,    // 冰封（天象 · 指向敌方塔）
-        Thunderstorm  // 雷暴（天象 · 全局）
+        Thunderstorm,
+        ScoutFlare, CloudBridge, Rally
     }
 
     public enum CardCategory
@@ -25,7 +26,8 @@ namespace Skyrelay
         FriendlyTower,
         EnemyTower,
         EnemyOrNeutralTower,
-        Global
+        Global,
+        AnyTower
     }
 
     public struct CardSpec
@@ -39,6 +41,7 @@ namespace Skyrelay
         public string TargetHint => Target switch
         {
             CardTargetMode.FriendlyTower => "拖到己方塔",
+            CardTargetMode.AnyTower => "拖到任意岛（含雾区）",
             CardTargetMode.EnemyTower => "拖到敌塔",
             CardTargetMode.EnemyOrNeutralTower => "拖到敌塔或白塔",
             _ => "拖入沙盘中央"
@@ -51,7 +54,10 @@ namespace Skyrelay
                 var c = SkyrelayBalance.Current;
                 return Kind switch
                 {
-                    CardKind.Conscript => $"出兵前拖到己方塔 · 立即+{c.ConscriptUnits}人，可超上限",
+                    CardKind.Conscript => $"己塔最多+{c.ConscriptUnits}人 · 最高超编{c.ConscriptOverflowCap}人",
+                    CardKind.ScoutFlare => "拖至任意岛 · 照亮周边12秒，可先探雾再进攻",
+                    CardKind.CloudBridge => "拖入场中 · 己方捷径通行10秒，仍需看见目标",
+                    CardKind.Rally => "拖到己塔 · 解冻并立即补满两次出兵令",
                     CardKind.ForcedMarch => $"进军时拖入场中 · 我军速度x{c.ForcedMarchSpeedMultiplier:0.##} 持续{c.ForcedMarchDuration:0.##}秒",
                     CardKind.IronWall => $"围攻结算前拖到己塔 · 减伤{c.IronWallDamageReduction:0%} 产速x{c.IronWallGrowthMultiplier:0.##} 共{c.IronWallDuration:0.##}秒",
                     CardKind.Skyfire => $"攻城前拖到敌塔或白塔 · 伤{c.SkyfireDamageRatio:0%} 至少{c.SkyfireMinDamage}人，波及敌队",
@@ -81,7 +87,8 @@ namespace Skyrelay
             CardKind.IronWall,
             CardKind.Skyfire,
             CardKind.FrostSeal,
-            CardKind.Thunderstorm
+            CardKind.Thunderstorm,
+            CardKind.ScoutFlare, CardKind.CloudBridge, CardKind.Rally
         };
 
         public static CardSpec Get(CardKind kind) => kind switch
@@ -111,6 +118,21 @@ namespace Skyrelay
                 Title = "冰封", ShortHint = "敌塔停产", BannerName = "凛冬冰封",
                 Accent = new Color(0.36f, 0.86f, 1.00f)
             },
+            CardKind.ScoutFlare => new CardSpec {
+                Kind = kind, Category = CardCategory.Celestial, Target = CardTargetMode.AnyTower,
+                Title = "星探", ShortHint = "驱散战雾", BannerName = "星灯探雾",
+                Accent = new Color(.46f,.97f,.97f)
+            },
+            CardKind.CloudBridge => new CardSpec {
+                Kind = kind, Category = CardCategory.Decree, Target = CardTargetMode.Global,
+                Title = "云桥", ShortHint = "捷径通行", BannerName = "飞架云桥",
+                Accent = new Color(.51f,.71f,1f)
+            },
+            CardKind.Rally => new CardSpec {
+                Kind = kind, Category = CardCategory.Decree, Target = CardTargetMode.FriendlyTower,
+                Title = "集结", ShortHint = "解冻补令", BannerName = "全军集结",
+                Accent = new Color(1f,.68f,.42f)
+            },
             _ => new CardSpec {
                 Kind = CardKind.Thunderstorm, Category = CardCategory.Celestial, Target = CardTargetMode.Global,
                 Title = "雷暴", ShortHint = "全场雷击", BannerName = "云海雷暴",
@@ -126,14 +148,31 @@ namespace Skyrelay
         public readonly float[] ForcedMarchUntil = new float[5];
         public readonly float[] ThunderstormUntil = new float[5];
         readonly float[] thunderstormNextTick = new float[5];
-        float enemyCardTime;
-        static int deckRollSeed = 1337;
+        readonly float[] enemyCardTime = new float[5];
+        readonly List<CardKind> amber = new List<CardKind>(3), jade = new List<CardKind>(3);
+        List<CardKind> Hand(int side) => side switch {
+            1 => PlayerHand, 2 => EnemyHand, 3 => amber, 4 => jade,
+            _ => throw new ArgumentOutOfRangeException(nameof(side))
+        };
+        public IReadOnlyList<CardKind> HandFor(int side) => Hand(side);
 
         public event Action<CardCastEvent> CardCast;
         public event Action<Vector3, int> LightningStrike;
 
         public bool CardsEnabled { get; private set; }
-        public int EnemyCardsRemaining => EnemyHand.Count;
+        public int EnemyCardsRemaining
+        {
+            get
+            {
+                if (HasWarFog) return 0;
+                int alive = 0, count = 0;
+                foreach (var tower in Towers) alive |= 1 << tower.Owner;
+                foreach (var flight in Flights) alive |= 1 << flight.Side;
+                for (int s=2; s<enemyCardTime.Length; s++)
+                    if ((alive & (1 << s)) != 0) count += Hand(s).Count;
+                return count;
+            }
+        }
         public bool IsForcedMarchActive(int side) => side >= 0 && side < ForcedMarchUntil.Length && ForcedMarchUntil[side] > Time;
         public bool IsThunderstormActive(int side) => side >= 0 && side < ThunderstormUntil.Length && ThunderstormUntil[side] > Time;
         public bool AnyThunderstormActive()
@@ -145,32 +184,8 @@ namespace Skyrelay
 
         void InitializeHands()
         {
-            var cfg = SkyrelayBalance.Current;
-            PlayerHand.Clear();
-            EnemyHand.Clear();
-            DrawUnique(PlayerHand, Mathf.Clamp(cfg.PlayerCardsPerMatch, 0, CardCatalog.All.Length));
-            int enemyCount = !Conquest ? 0 : Mathf.Clamp(cfg.EnemyCardsPerMatch, 0, CardCatalog.All.Length);
-            DrawUnique(EnemyHand, enemyCount);
-            enemyCardTime = Rules.InitialDelay(DifficultyLevel);
-            Array.Clear(ForcedMarchUntil, 0, ForcedMarchUntil.Length);
-            Array.Clear(ThunderstormUntil, 0, ThunderstormUntil.Length);
-            Array.Clear(thunderstormNextTick, 0, thunderstormNextTick.Length);
-        }
-
-        static void DrawUnique(List<CardKind> hand, int count)
-        {
-            hand.Clear();
-            if (count <= 0) return;
-            var pool = (CardKind[])CardCatalog.All.Clone();
-            deckRollSeed = unchecked(deckRollSeed * 1664525 + 1013904223 + Environment.TickCount);
-            var rng = new System.Random(deckRollSeed);
-            for (int i = pool.Length - 1; i > 0; i--)
-            {
-                int j = rng.Next(i + 1);
-                (pool[i], pool[j]) = (pool[j], pool[i]);
-            }
-            for (int i = 0; i < count && i < pool.Length; i++)
-                hand.Add(pool[i]);
+            for (int s=2; s<enemyCardTime.Length; s++)
+                enemyCardTime[s] = Rules.InitialDelay(DifficultyLevel);
         }
 
         public void TestSetHands(CardKind[] playerCards, CardKind[] enemyCards, float initialEnemyDelay = -1f)
@@ -184,15 +199,31 @@ namespace Skyrelay
             if (playerCards != null) PlayerHand.AddRange(playerCards);
             EnemyHand.Clear();
             if (enemyCards != null) EnemyHand.AddRange(enemyCards);
-            if (initialEnemyDelay >= 0f) enemyCardTime = initialEnemyDelay;
+            amber.Clear();
+            jade.Clear();
+            if (initialEnemyDelay >= 0f)
+                for (int s=2; s<enemyCardTime.Length; s++) enemyCardTime[s] = initialEnemyDelay;
         }
 
         public bool IsValidCardTarget(CardKind card, int side, int targetTower)
         {
+            if (side < 1 || side >= enemyCardTime.Length || (uint)card >= CardCatalog.All.Length) return false;
+            if (card == CardKind.CloudBridge) return Mission >= 24 && BridgeUntil[side] <= Time &&
+                !Ferry(side) && !(SkyEvent == 2 && EventActive);
+            if (card == CardKind.Thunderstorm) return !IsThunderstormActive(side);
+            if (card == CardKind.ForcedMarch) return !IsForcedMarchActive(side);
             var spec = CardCatalog.Get(card);
             if (spec.Target == CardTargetMode.Global) return true;
             if (targetTower < 0 || targetTower >= Towers.Count) return false;
+            if (card == CardKind.ScoutFlare) return HasWarFog && scouts[side,targetTower] <= Time;
+            if (!VisibleTo(side,targetTower)) return false;
             var tower = Towers[targetTower];
+            if (card == CardKind.Rally) return tower.Owner == side &&
+                (tower.FrozenUntil > Time || tower.Dispatches < DispatchLimit);
+            if (card == CardKind.Conscript && RecruitGain(tower) <= 0 ||
+                card == CardKind.IronWall && tower.IronWallUntil > Time ||
+                card == CardKind.FrostSeal && tower.FrozenUntil > Time ||
+                card == CardKind.Skyfire && tower.Units == 0 && FireSplash(tower,side) == 0) return false;
             return spec.Target switch
             {
                 CardTargetMode.FriendlyTower => tower.Owner == side,
@@ -205,8 +236,7 @@ namespace Skyrelay
         public int RecruitGain(TowerState t)
         {
             var cfg = SkyrelayBalance.Current;
-            int cap = Mathf.Max(t.MaxUnits + cfg.ConscriptOverflowCap, t.Units + cfg.ConscriptUnits);
-            return Mathf.Min(cap, t.Units + cfg.ConscriptUnits) - t.Units;
+            return Mathf.Max(0,Mathf.Min(cfg.ConscriptUnits,t.MaxUnits + cfg.ConscriptOverflowCap - t.Units));
         }
 
         public int FireLoss(TowerState t)
@@ -225,7 +255,7 @@ namespace Skyrelay
             for (int i = Flights.Count - 1; i >= 0; i--)
             {
                 var f = Flights[i];
-                if (f.Side == side || f.Arrived) continue;
+                if (f.Side == side || f.Arrived || !FlightVisibleTo(side,f)) continue;
                 Vector2 fp = new Vector2(f.Position.x, f.Position.z);
                 if ((fp - t.Position).sqrMagnitude > rSq) continue;
                 int damage = Math.Min(f.Units, Mathf.Max(cfg.SkyfireFlightMinDamage, Mathf.CeilToInt(f.Units * cfg.SkyfireFlightDamageRatio)));
@@ -242,7 +272,8 @@ namespace Skyrelay
         public bool CastCard(int side, int handSlot, int targetTower = -1)
         {
             if (!CardsEnabled || (State != MatchState.Ready && State != MatchState.Playing)) return false;
-            var hand = side == PlayerSide ? PlayerHand : EnemyHand;
+            if (side < 1 || side >= enemyCardTime.Length) return false;
+            var hand = Hand(side);
             if (handSlot < 0 || handSlot >= hand.Count) return false;
             CardKind card = hand[handSlot];
             if (!IsValidCardTarget(card, side, targetTower)) return false;
@@ -257,6 +288,23 @@ namespace Skyrelay
 
             switch (card)
             {
+                case CardKind.ScoutFlare:
+                    scouts[side,targetTower] = Time + 12;
+                    Remember();
+                    primaryValue = 12;
+                    effectPos = GroundPosition(Towers[targetTower]);
+                    break;
+                case CardKind.CloudBridge:
+                    BridgeUntil[side] = Time + 10;
+                    primaryValue = 10;
+                    break;
+                case CardKind.Rally:
+                    var rallied = Towers[targetTower];
+                    rallied.FrozenUntil = rallied.Recharge = 0;
+                    rallied.Dispatches = DispatchLimit;
+                    primaryValue = DispatchLimit;
+                    effectPos = GroundPosition(rallied);
+                    break;
                 case CardKind.Conscript:
                 {
                     var t = Towers[targetTower];
@@ -342,7 +390,7 @@ namespace Skyrelay
                 for (int i = Flights.Count - 1; i >= 0; i--)
                 {
                     var f = Flights[i];
-                    if (f.Side == caster || !f.Airborne || f.Arrived) continue;
+                    if (f.Side == caster || !f.Airborne || f.Arrived || !FlightVisibleTo(caster,f)) continue;
                     lost += Math.Min(f.Units, cfg.ThunderstormFlightTickDamage);
                     f.Units = Math.Max(0, f.Units - cfg.ThunderstormFlightTickDamage);
                     LightningStrike?.Invoke(f.Position, caster);
@@ -359,22 +407,13 @@ namespace Skyrelay
                 forecastDirty = true;
             }
 
-            if (EnemyHand.Count == 0 || enemiesMask == 0) return;
-            enemyCardTime -= dt;
-            if (enemyCardTime > 0.000001f) return;
-
-            // Choose the primary active enemy monarch side (lowest active enemy side >= 2).
-            int monarchSide = -1;
-            for (int s = 2; s < attackBySide.Length; s++)
+            for (int s=2; s<enemyCardTime.Length; s++)
             {
-                if ((enemiesMask & (1 << s)) != 0) { monarchSide = s; break; }
+                if ((enemiesMask & (1 << s)) == 0) continue;
+                enemyCardTime[s] -= dt;
+                if (enemyCardTime[s] > 0 || Hand(s).Count == 0) continue;
+                enemyCardTime[s] = TryEnemyCastCard(s) ? Rules.Cooldown(DifficultyLevel) : 2;
             }
-            if (monarchSide < 0) return;
-
-            if (TryEnemyCastCard(monarchSide))
-                enemyCardTime = Rules.Cooldown(DifficultyLevel);
-            else
-                enemyCardTime = 2.0f; // Re-evaluate calmly if no good tactical moment yet.
         }
 
         bool TryEnemyCastCard(int side)
@@ -392,20 +431,50 @@ namespace Skyrelay
             int ownFlightsUnits = 0;
             foreach (var f in Flights)
             {
-                if (f.Arrived) continue;
-                if (f.Side == PlayerSide) { playerFlightsCount++; playerFlightsUnits += f.Units; }
+                if (f.Arrived || !FlightVisibleTo(side,f)) continue;
+                if (f.Side != side) { playerFlightsCount++; playerFlightsUnits += f.Units; }
                 else if (f.Side == side) { ownFlightsUnits += f.Units; }
             }
 
-            for (int slot = 0; slot < EnemyHand.Count; slot++)
+            for (int slot = 0; slot < Hand(side).Count; slot++)
             {
-                CardKind card = EnemyHand[slot];
+                CardKind card = Hand(side)[slot];
                 switch (card)
                 {
+                    case CardKind.ScoutFlare:
+                        foreach (var t in Towers)
+                        {
+                            if (VisibleTo(side,t.Index) || !IsValidCardTarget(card,side,t.Index)) continue;
+                            int reach = 0;
+                            foreach (var a in Towers)
+                                if (a.Owner == side && !Path(a.Index,t.Index).blocked) reach++;
+                            float score = reach == 0 ? 0 : 10 + reach + (Goal.Site == t.Index ? 6 : 0);
+                            if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = t.Index; }
+                        }
+                        break;
+                    case CardKind.CloudBridge:
+                        if (!IsValidCardTarget(card,side,-1)) break;
+                        foreach (var a in Towers)
+                        foreach (var b in Towers)
+                        {
+                            if (!CanDispatch(a.Index,side) || !Shortcut(a.Index,b.Index) ||
+                                !VisibleTo(side,b.Index) || b.Owner == side) continue;
+                            float score = 10 + a.Units/2 - b.Units;
+                            if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = -1; }
+                        }
+                        break;
+                    case CardKind.Rally:
+                        foreach (var t in Towers)
+                        {
+                            if (!IsValidCardTarget(card,side,t.Index)) continue;
+                            float score = t.FrozenUntil > Time ? 19 : t.Units*.7f;
+                            if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = t.Index; }
+                        }
+                        break;
                     case CardKind.IronWall:
                         foreach (var t in Towers)
                         {
-                            if (t.Owner != side || t.IronWallUntil > Time) continue;
+                            if (!IsValidCardTarget(card,side,t.Index)) continue;
                             var fr = aiFronts[t.Index];
                             int threat = fr.Attack + fr.Incoming;
                             if (threat <= 0) continue;
@@ -417,7 +486,7 @@ namespace Skyrelay
                     case CardKind.Conscript:
                         foreach (var t in Towers)
                         {
-                            if (t.Owner != side) continue;
+                            if (!IsValidCardTarget(card,side,t.Index)) continue;
                             var fr = aiFronts[t.Index];
                             int threat = fr.Attack + fr.Incoming;
                             float score = threat > 0 ? 10f + Mathf.Min(10f, threat * 0.6f) : (t.Units <= 10 ? 7.5f : 4f);
@@ -429,12 +498,12 @@ namespace Skyrelay
                     case CardKind.Skyfire:
                         foreach (var t in Towers)
                         {
-                            if (t.Owner != PlayerSide) continue;
+                            if (!IsValidCardTarget(card,side,t.Index) || t.Owner == 0) continue;
                             int nearUnits = 0;
                             float rSq = cfg.SkyfireAoeRadius * cfg.SkyfireAoeRadius;
                             foreach (var f in Flights)
                             {
-                                if (f.Side != PlayerSide || f.Arrived) continue;
+                                if (f.Side == side || f.Arrived || !FlightVisibleTo(side,f)) continue;
                                 if ((new Vector2(f.Position.x, f.Position.z) - t.Position).sqrMagnitude <= rSq)
                                     nearUnits += f.Units;
                             }
@@ -447,7 +516,7 @@ namespace Skyrelay
                     case CardKind.FrostSeal:
                         foreach (var t in Towers)
                         {
-                            if (t.Owner != PlayerSide || t.FrozenUntil > Time) continue;
+                            if (!IsValidCardTarget(card,side,t.Index)) continue;
                             float score = t.Units * 0.45f + (t.Kind == TowerKind.Beacon ? 7f : t.Kind == TowerKind.Factory ? 4f : 2f);
                             if (score > bestScore) { bestScore = score; bestSlot = slot; bestTarget = t.Index; }
                         }

@@ -4,14 +4,14 @@ using UnityEngine;
 namespace Skyrelay
 {
     // All trails, steam, ripples and sparks share one board-local mesh, including in stereo.
-    sealed class BattleFx
+    sealed partial class BattleFx
     {
         readonly Mesh mesh = new Mesh { name = "Wake and stardust" };
         readonly Material material = new Material(Resources.Load<Shader>("Wisp"));
         readonly Transform board;
-        readonly List<Vector3> vertices = new List<Vector3>(4096);
-        readonly List<Color> colors = new List<Color>(4096);
-        readonly List<int> indices = new List<int>(6144);
+        readonly List<Vector3> vertices = new List<Vector3>(8192);
+        readonly List<Color> colors = new List<Color>(8192);
+        readonly List<int> indices = new List<int>(12288);
         readonly List<(Vector3 at, int side, ImpactKind kind, float start)> bursts = new List<(Vector3, int, ImpactKind, float)>();
         readonly List<(CardKind card, Vector3 at, float start)> cardEffects = new List<(CardKind, Vector3, float)>();
         readonly List<(Vector3 at, float start)> bolts = new List<(Vector3, float)>();
@@ -20,6 +20,7 @@ namespace Skyrelay
         static readonly Color Frost = new Color(.44f, .92f, 1f);
         static readonly Color Ember = new Color(1f, .34f, .09f);
         static readonly Color Storm = new Color(.68f, .52f, 1f);
+        internal TableLayout Layout;
         float time, night;
         float victoryStart = float.NegativeInfinity;
         Vector3 viewer;
@@ -45,6 +46,7 @@ namespace Skyrelay
             bursts.Clear();
             cardEffects.Clear();
             bolts.Clear();
+            signals.Clear();
         }
 
         public void Begin(Camera eye, float clock, float darkness)
@@ -259,12 +261,14 @@ namespace Skyrelay
             float widthMul = boosted ? .075f : .05f;
             for (int side = -1; side <= 1; side += 2)
             {
-                var last = flight.Position + normal*(side*.17f);
+                var last = Layout.Project(flight.Position + normal*(side*.17f));
                 for (int j = 1; j <= tailSteps; j++)
                 {
                     float t = j / (float)tailSteps;
                     float progress = flight.Progress - (boosted ? .38f : .29f)*t/flight.Duration;
                     var point = match.FlightPosition(flight, Mathf.Max(progress, 0)) + normal*(side*.17f*(1-t));
+                    if(match.HasWarFog && flight.Side!=MatchModel.PlayerSide && !WithinSight(match,point)) break;
+                    point = Layout.Project(point);
                     dye.a = .95f*(1-t);
                     var w = up*(widthMul*(1-t));
                     Quad(last-w, last+w, point+w, point-w, dye);
@@ -276,7 +280,7 @@ namespace Skyrelay
             {
                 var spark = Storm;
                 spark.a = .85f;
-                Star(flight.Position + Vector3.up * .25f + right * (Mathf.Sin(time * 18f + flight.From) * .22f), .095f, spark);
+                Star(Layout.Project(flight.Position) + Vector3.up * .25f + right * (Mathf.Sin(time * 18f + flight.From) * .22f), .095f, spark);
             }
         }
 
@@ -319,62 +323,79 @@ namespace Skyrelay
 
         public void Celebrate(float start) => victoryStart = start;
 
-        // Three staggered shells in the rear sky. A spherical spiral gives each trail its own depth.
+        // Two side blooms, a high crown and two late, smaller echoes. Keep the
+        // depth shallow relative to the shell radius so sparks stay behind the UI.
         void Fireworks(float age)
         {
-            for (int shell = 0; shell < 3; shell++)
+            for (int shell = 0; shell < 5; shell++)
             {
-                float t = age - shell * .32f;
-                if (t < 0 || t > 1.65f) continue;
-                Vector3 center = new Vector3(shell == 0 ? -4.1f : shell == 1 ? 4.1f : 0f,
-                    shell == 2 ? 5.9f : 4.9f, 1.55f + shell * .38f);
-                float distance = Vector3.Distance(viewer, board.TransformPoint(center));
-                float fade = Mathf.Clamp01((distance - .32f - 2f * board.lossyScale.x) / .14f);
+                bool echo = shell >= 3;
+                float t = age - shell * .41f;
+                if (t < 0 || t > 2.22f) continue;
+                float x = shell == 2 ? 0 : (shell is 0 or 4 ? -1 : 1) * (echo ? 11f : 8.2f);
+                Vector3 center = new(x, shell == 2 ? 5.2f : echo ? 2.6f : 4.42f, echo ? 6.4f : 4.8f);
+                float radius = echo ? 2.55f : shell == 2 ? 3.84f : 4.42f;
+                float clearance = Vector3.Distance(viewer, board.TransformPoint(center)) - radius * board.lossyScale.x;
+                float fade = Mathf.Clamp01((clearance - .32f) / .16f);
                 if (fade <= 0) continue;
-                Color hue = shell == 0 ? new Color(1, .26f, .12f) : shell == 1 ? Ice : Gold;
-                if (t < .32f)
+                Color hue = shell switch
                 {
-                    for (int j = 0; j < 8; j++)
+                    0 => new Color(1,.055f,.038f), 1 => new Color(.015f,.35f,1),
+                    2 => new Color(1,.43f,.015f), 3 => Storm, _ => Ice
+                };
+                if (t < .38f)
+                {
+                    for (int j = 0; j < 9; j++)
                     {
-                        float u = Mathf.Clamp01(t / .32f - j * .045f);
+                        float u = Mathf.Clamp01(t / .38f - j * .045f);
                         var trail = Gold;
-                        trail.a = fade * (8 - j) * .095f;
-                        Star(center - Vector3.up * (3.6f * (1-u)), .09f - j * .009f, trail);
+                        trail.a = fade * (9 - j) * .085f;
+                        Star(center - Vector3.up * (4f * (1-u)), .15f - j * .014f, trail);
                     }
                     continue;
                 }
-                t -= .32f;
-                for (int i = 0; i < 44; i++)
+                t -= .38f;
+                int count = echo ? 56 : 112;
+                for (int i = 0; i < count; i++)
                 {
-                    float y = (i + .5f) / 22f - 1;
-                    Vector3 dir = Radial(i * 2.39996f + shell) * Mathf.Sqrt(1 - y*y) + Vector3.up * y;
-                    float speed = i % 4 == 0 ? 1.02f : 1.85f;
-                    Vector3 At(float u) => center + dir * (speed * (1 - Mathf.Exp(-3.4f*u))) - Vector3.up * (u*u * .94f);
-                    Color spark = i % 4 == 0 ? Gold : hue;
-                    spark.a = fade * Mathf.Clamp01((1.24f - t - .04f*(i%5)) * 1.45f) * .88f;
-                    Vector3 tip = At(t);
-                    Star(tip, .085f * (.85f + .25f*Mathf.Sin(12*t+i)), spark);
-                    Vector3 tail = At(Mathf.Max(0, t - .13f));
-                    Vector3 edge = Vector3.Cross(tip-tail, Vector3.Cross(right, up)).normalized * .019f;
-                    spark.a *= .66f;
-                    Quad(tip-edge, tip+edge, tail+edge*.16f, tail-edge*.16f, spark);
+                    float a = i * 2.39996f + shell;
+                    float depth = (i + .5f) * 2f / count - 1;
+                    float reach = radius * Mathf.Sqrt(1 - depth*depth);
+                    bool core = i % 4 == 0;
+                    float u = t - (core ? .19f : 0);
+                    if (u <= 0) continue;
+                    Vector3 dir = new(Mathf.Cos(a)*reach, Mathf.Sin(a)*reach, depth*radius*.5f);
+                    if (core) dir *= .59f;
+                    Vector3 At(float v) => center + dir * (1 - Mathf.Exp(-3.05f*v)) - Vector3.up * (v*v*.81f);
+                    Color spark = core ? Gold : hue;
+                    spark.a = fade * Mathf.Clamp01(u*7) * Mathf.Clamp01((1.63f-u-.045f*(i%6))*1.28f) * .9f;
+                    if (spark.a <= .001f) continue;
+                    Vector3 tip = At(u);
+                    Star(tip, (core ? .125f : .168f) * (1-.27f*u), spark);
+                    Vector3 tail = At(Mathf.Max(0, u - .24f));
+                    Vector3 edge = Vector3.Cross(tip-tail, Vector3.Cross(right, up)).normalized * .042f;
+                    spark.a *= .74f;
+                    Quad(tip-edge, tip+edge, tail+edge*.12f, tail-edge*.12f, spark);
                 }
             }
         }
 
         public void Draw()
         {
-            if (time - victoryStart < 2.3f) Fireworks(time - victoryStart);
+            if (time - victoryStart < 3.87f) Fireworks(time - victoryStart);
             // Render dramatic Decree & Celestial Card 3D effects (zero extra draw calls / zero GC).
             for (int i = cardEffects.Count - 1; i >= 0; i--)
             {
                 var e = cardEffects[i];
+                e.at = Layout.Project(e.at);
                 float dur = e.card == CardKind.Skyfire ? 1.55f : e.card == CardKind.Conscript ? 1.25f : 1.15f;
                 float t = (time - e.start) / dur;
                 if (t >= 1f) { cardEffects.RemoveAt(i); continue; }
                 float ease = 1f - (1f - t) * (1f - t);
 
-                if (e.card == CardKind.Skyfire)
+                if(e.card is CardKind.ScoutFlare or CardKind.CloudBridge or CardKind.Rally)
+                    ChartCard(e.card,e.at,t);
+                else if (e.card == CardKind.Skyfire)
                 {
                     // Phase 1: Blazing meteor descends from the upper sky (0 .. 0.30).
                     if (t < 0.32f)
@@ -463,35 +484,42 @@ namespace Skyrelay
                 var b = bolts[i];
                 float t = (time - b.start) / 0.42f;
                 if (t >= 1f) { bolts.RemoveAt(i); continue; }
-                DrawBolt(b.at, t);
+                DrawBolt(Layout.Project(b.at), t);
             }
 
             for (int i = bursts.Count - 1; i >= 0; i--)
             {
                 var b = bursts[i];
+                b.at = Layout.Project(b.at);
                 bool capture = b.kind == ImpactKind.Capture;
                 bool aid = b.kind == ImpactKind.Aid;
-                float t = (time-b.start) / (capture ? 1.35f : .66f);
+                float t = (time-b.start) / (capture ? .93f : .60f);
                 if (t >= 1) { bursts.RemoveAt(i); continue; }
                 float ease = 1-(1-t)*(1-t);
                 var color = aid ? Ice : Color.Lerp(Voyage.Factions[b.side].linear, Gold, .38f);
                 color.a = 1-t;
                 float size = capture ? 1.85f : aid ? 1.24f : .92f;
-                Ripple(b.at + Vector3.up*.16f, size*(.35f+ease*.92f), (capture ? .16f : .12f)*(1-t), color);
+                if(aid || capture) Pennants(b.at,aid,t,color);
+                if(!aid) Ripple(b.at + Vector3.up*.16f, size*(.35f+ease*.92f), (capture ? .16f : .12f)*(1-t), color);
                 if (capture)
                 {
                     var crest = Gold;
                     crest.a = (1f - t) * .92f;
                     Ripple(b.at + Vector3.up * .24f, size * (.18f + ease * 1.18f), .11f * (1f - t), crest);
                 }
-                for (int j = 0; j < (capture ? 28 : 13); j++)
+                for (int j = 0; j < (capture ? 14 : 8); j++)
                 {
                     var direction = Radial(j*2.4f);
                     var p = b.at + direction*size*(.45f+ease*(.24f+j%5*.094f));
                     p.y += .22f + size*(aid ? ease : (capture ? 1.85f : 1.5f + j%4*.5f)*t*(1-t));
                     var spark = j%3 == 0 ? Color.white : j%3 == 1 ? Gold : color;
                     spark.a = 1-t;
-                    Star(p, ((capture ? .11f : .09f) + .035f*(j%3))*(1-t), spark);
+                    if(!capture && !aid)
+                    {
+                        var trail=direction*(.27f*(1-t));
+                        Quad(p-up*.032f,p+trail,p+up*.032f,p-trail*.26f,spark);
+                    }
+                    else Star(p, ((capture ? .11f : .09f) + .035f*(j%3))*(1-t), spark);
                 }
             }
             mesh.Clear();

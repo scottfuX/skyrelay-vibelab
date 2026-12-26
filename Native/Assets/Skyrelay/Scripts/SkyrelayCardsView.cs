@@ -11,8 +11,7 @@ namespace Skyrelay
             public int Slot;
             public GameObject Root;
             public Transform Visual;
-            public Renderer FrameRenderer, FaceRenderer, AccentRenderer;
-            public readonly Dictionary<CardKind, GameObject> Emblems = new Dictionary<CardKind, GameObject>(6);
+            public MeshFilter Face, Seal;
             public BillboardText Title, Hint;
             public CardKind DisplayedKind = (CardKind)(-1);
             public Vector3 RestLocalPos;
@@ -37,9 +36,7 @@ namespace Skyrelay
         LineRenderer cardTargetRing;
         LineRenderer cardGlobalRing;
 
-        Material cardGoldMat, cardGoldBrightMat, cardDecreeFaceMat, cardCelestialFaceMat;
         Material cardEnemyBackMat, cardEnemyTrimMat;
-        readonly Dictionary<CardKind, Material> cardAccentMats = new Dictionary<CardKind, Material>(6);
         readonly List<Material> cardExtraMats = new List<Material>();
 
         float towerShakeUntil = -10f;
@@ -54,15 +51,8 @@ namespace Skyrelay
 
         void CreateCardViews()
         {
-            cardGoldMat = MakeCardMat(new Color(0.95f, 0.77f, 0.30f));
-            cardGoldBrightMat = MakeCardMat(new Color(1.00f, 0.92f, 0.56f));
-            cardDecreeFaceMat = MakeCardMat(new Color(0.10f, 0.24f, 0.44f));
-            cardCelestialFaceMat = MakeCardMat(new Color(0.24f, 0.13f, 0.38f));
             cardEnemyBackMat = MakeCardMat(new Color(0.54f, 0.12f, 0.14f));
             cardEnemyTrimMat = MakeCardMat(new Color(0.94f, 0.72f, 0.26f));
-
-            foreach (var k in CardCatalog.All)
-                cardAccentMats[k] = MakeCardMat(CardCatalog.Get(k).Accent);
 
             playerCardsRoot = new GameObject("Player Decree Cards").transform;
             playerCardsRoot.SetParent(hudRoot, false);
@@ -129,38 +119,12 @@ namespace Skyrelay
             var visual = new GameObject("Card Visual").transform;
             visual.SetParent(root.transform, false);
 
-            var frame = Visuals.Primitive(PrimitiveType.Cube, "Gold Frame", visual,
-                new Vector3(0f, 0f, 0.055f), new Vector3(1.88f, 1.24f, 0.08f), cardGoldMat);
-            RemoveView(frame.GetComponent<Collider>());
-
-            var face = Visuals.Primitive(PrimitiveType.Cube, "Card Face", visual,
-                new Vector3(0f, 0f, 0.02f), new Vector3(1.74f, 1.10f, 0.09f), cardDecreeFaceMat);
-            RemoveView(face.GetComponent<Collider>());
-
-            var accent = Visuals.Primitive(PrimitiveType.Cube, "Accent Band", visual,
-                new Vector3(-0.56f, 0f, -0.022f), new Vector3(0.52f, 0.96f, 0.04f), cardGoldMat);
-            RemoveView(accent.GetComponent<Collider>());
-
             var view = new CardView
             {
-                Slot = slot,
-                Root = root,
-                Visual = visual,
-                FrameRenderer = frame.GetComponent<Renderer>(),
-                FaceRenderer = face.GetComponent<Renderer>(),
-                AccentRenderer = accent.GetComponent<Renderer>()
+                Slot = slot, Root = root, Visual = visual,
+                Face = deck.Art(visual,"seal",0,0,1.95f,1.27f,7),
+                Seal = deck.Art(visual,"seal0",-.55f,0,.61f,.61f,8)
             };
-
-            // Build all 6 crisp procedural geometric emblems (toggled via SetActive, zero runtime GC).
-            var emblemAnchor = new GameObject("Emblems").transform;
-            emblemAnchor.SetParent(visual, false);
-            emblemAnchor.localPosition = new Vector3(-0.56f, 0f, -0.08f);
-            foreach (var k in CardCatalog.All)
-            {
-                var em = BuildCardEmblem(k, emblemAnchor);
-                em.SetActive(false);
-                view.Emblems[k] = em;
-            }
 
             view.Title = deck.Text("Card Title", visual, new Vector3(0.28f, 0.18f, -0.095f),
                 "征兵", Ivory, .395f, 1.06f, layer: 9);
@@ -170,59 +134,6 @@ namespace Skyrelay
             view.Hint.enabled = false;
 
             return view;
-        }
-
-        GameObject BuildCardEmblem(CardKind kind, Transform parent)
-        {
-            var g = new GameObject("Emblem " + kind);
-            g.transform.SetParent(parent, false);
-            Material white = MakeCardMat(new Color(0.98f, 0.97f, 0.92f));
-            Material accent = cardAccentMats[kind];
-
-            void AddPart(PrimitiveType pt, Vector3 pos, Vector3 scale, Vector3 euler, Material mat)
-            {
-                var obj = Visuals.Primitive(pt, "P", g.transform, pos, scale, mat);
-                obj.transform.localRotation = Quaternion.Euler(euler);
-                RemoveView(obj.GetComponent<Collider>());
-            }
-
-            switch (kind)
-            {
-                case CardKind.Skyfire:
-                    AddPart(PrimitiveType.Sphere, new Vector3(0f, -0.10f, 0f), new Vector3(0.28f, 0.30f, 0.14f), Vector3.zero, cardGoldBrightMat);
-                    AddPart(PrimitiveType.Cube, new Vector3(0f, 0.08f, -0.02f), new Vector3(0.20f, 0.28f, 0.08f), new Vector3(0, 0, 45f), white);
-                    AddPart(PrimitiveType.Cube, new Vector3(-0.11f, -0.02f, 0.01f), new Vector3(0.14f, 0.22f, 0.07f), new Vector3(0, 0, 22f), cardGoldBrightMat);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.11f, -0.02f, 0.01f), new Vector3(0.14f, 0.22f, 0.07f), new Vector3(0, 0, -22f), cardGoldBrightMat);
-                    break;
-                case CardKind.FrostSeal:
-                    AddPart(PrimitiveType.Cube, Vector3.zero, new Vector3(0.08f, 0.44f, 0.07f), Vector3.zero, white);
-                    AddPart(PrimitiveType.Cube, Vector3.zero, new Vector3(0.08f, 0.44f, 0.07f), new Vector3(0, 0, 60f), white);
-                    AddPart(PrimitiveType.Cube, Vector3.zero, new Vector3(0.08f, 0.44f, 0.07f), new Vector3(0, 0, -60f), white);
-                    AddPart(PrimitiveType.Sphere, Vector3.zero, new Vector3(0.14f, 0.14f, 0.10f), Vector3.zero, cardGoldBrightMat);
-                    break;
-                case CardKind.Thunderstorm:
-                    AddPart(PrimitiveType.Sphere, new Vector3(-0.08f, 0.12f, 0f), new Vector3(0.22f, 0.16f, 0.10f), Vector3.zero, white);
-                    AddPart(PrimitiveType.Sphere, new Vector3(0.08f, 0.14f, 0f), new Vector3(0.24f, 0.18f, 0.10f), Vector3.zero, white);
-                    AddPart(PrimitiveType.Cube, new Vector3(-0.02f, -0.02f, -0.02f), new Vector3(0.08f, 0.22f, 0.07f), new Vector3(0, 0, -28f), cardGoldBrightMat);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.04f, -0.14f, -0.02f), new Vector3(0.08f, 0.22f, 0.07f), new Vector3(0, 0, -28f), cardGoldBrightMat);
-                    break;
-                case CardKind.Conscript:
-                    AddPart(PrimitiveType.Cube, new Vector3(-0.12f, 0f, 0f), new Vector3(0.055f, 0.48f, 0.06f), Vector3.zero, white);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.04f, 0.10f, -0.01f), new Vector3(0.28f, 0.20f, 0.06f), Vector3.zero, cardGoldBrightMat);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.14f, 0.10f, -0.02f), new Vector3(0.12f, 0.12f, 0.06f), new Vector3(0, 0, 45f), white);
-                    break;
-                case CardKind.ForcedMarch:
-                    AddPart(PrimitiveType.Cube, new Vector3(-0.04f, 0.09f, 0f), new Vector3(0.36f, 0.08f, 0.06f), new Vector3(0, 0, 20f), white);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.02f, -0.01f, -0.01f), new Vector3(0.36f, 0.08f, 0.06f), new Vector3(0, 0, 12f), cardGoldBrightMat);
-                    AddPart(PrimitiveType.Cube, new Vector3(0.06f, -0.11f, 0f), new Vector3(0.30f, 0.07f, 0.06f), new Vector3(0, 0, 6f), white);
-                    break;
-                case CardKind.IronWall:
-                    AddPart(PrimitiveType.Cube, new Vector3(0f, 0.04f, 0f), new Vector3(0.32f, 0.30f, 0.08f), Vector3.zero, white);
-                    AddPart(PrimitiveType.Cube, new Vector3(0f, -0.10f, 0f), new Vector3(0.23f, 0.23f, 0.08f), new Vector3(0, 0, 45f), white);
-                    AddPart(PrimitiveType.Cube, new Vector3(0f, 0.02f, -0.03f), new Vector3(0.16f, 0.22f, 0.06f), Vector3.zero, accent);
-                    break;
-            }
-            return g;
         }
 
         void ApplyCardTrayLayout(bool giant)
@@ -248,9 +159,7 @@ namespace Skyrelay
             if (view.DisplayedKind == kind) return;
             view.DisplayedKind = kind;
             var spec = CardCatalog.Get(kind);
-            view.FaceRenderer.sharedMaterial = spec.Category == CardCategory.Decree ? cardDecreeFaceMat : cardCelestialFaceMat;
-            view.AccentRenderer.sharedMaterial = cardAccentMats[kind];
-            foreach (var kv in view.Emblems) kv.Value.SetActive(kv.Key == kind);
+            view.Seal.sharedMesh = deck["seal"+(int)kind];
             view.Title.text = spec.Title;
             view.Hint.text = spec.ShortHint;
         }
@@ -274,8 +183,21 @@ namespace Skyrelay
 
             if (spec.Target == CardTargetMode.Global)
             {
-                hand.CardGlobalArmed = boardLocal.z > -3.75f && Mathf.Abs(boardLocal.x) < 8.2f &&
-                    (!hand.Optical || boardLocal.z < 5f && boardLocal.y > -1.2f && boardLocal.y < 3.6f);
+                // Accept a visible outlying island as well as the open play area.
+                // Keep the tray, buttons and a ray missing the table out of bounds.
+                if (!match.IsValidCardTarget(hand.HeldCardKind,1,-1)) return;
+                if (!hand.Optical && hand.Hover != null)
+                {
+                    hand.CardGlobalArmed = hand.Hover.Kind == InteractiveKind.Tower && Visible(hand.Hover.Index);
+                    return;
+                }
+                if (boardLocal.z <= -4.8f || boardLocal.z >= 5f || boardLocal.y <= -1.2f || boardLocal.y >= 3.6f) return;
+                hand.CardGlobalArmed = boardLocal.z > -3.75f && Mathf.Abs(boardLocal.x) < 8.2f;
+                if (hand.Optical && !hand.CardGlobalArmed && layout.Dense)
+                {
+                    PickNear(worldAnchor, false, out var hit, out _);
+                    hand.CardGlobalArmed = hit != null && hit.Kind == InteractiveKind.Tower;
+                }
                 return;
             }
 
@@ -299,7 +221,7 @@ namespace Skyrelay
             bool showTray = !menuOpen && !Finished && match.PlayerHand.Count > 0;
             playerCardsRoot.gameObject.SetActive(showTray);
 
-            // Board micro-shake on Skyfire impact (towerRoot only, never disrupts HUD or world anchor).
+            // Board micro-shake on Skyfire impact (keep map and flights together, leaving the HUD fixed).
             if (towerRoot != null)
             {
                 if (clock < towerShakeUntil)
@@ -317,6 +239,7 @@ namespace Skyrelay
                 }
             }
 
+            flightRoot.localPosition = towerRoot.localPosition;
             HandState dragHand = GetCardDraggingHand();
             int count = match.PlayerHand.Count;
             float spacing = 2.02f;
@@ -369,8 +292,8 @@ namespace Skyrelay
                         reserved |= order.card == kind;
                 float scale = reserved ? .8f : held ? .72f : hovered ? 1.07f : guided ? 1.035f + .025f * Mathf.Sin(clock * 5) : 1.0f;
                 view.Root.transform.localScale = Vector3.one * scale;
+                view.Face.sharedMesh = deck[hovered || held || guided ? "sealLit" : "seal"];
                 view.Root.transform.localRotation = held ? ReadingAngle : TrayAngle;
-                view.FrameRenderer.sharedMaterial = (hovered || guided || held) ? cardGoldBrightMat : cardGoldMat;
             }
 
             // Card Target Lock Ring & Global Omen Halo.
@@ -381,7 +304,7 @@ namespace Skyrelay
                 var t = match.Towers[dragHand.CardTargetTower];
                 var spec = CardCatalog.Get(dragHand.HeldCardKind);
                 ConfigureRing(cardTargetRing, t.Radius + 0.34f);
-                cardTargetRing.transform.localPosition = new Vector3(t.Position.x, t.Height + 0.08f, t.Position.y);
+                cardTargetRing.transform.localPosition = towerRoot.localPosition + towerViews[t.Index].Root.transform.localPosition + Vector3.up * .08f;
                 StyleCourse(cardTargetRing, spec.Accent, 0f);
             }
 
@@ -395,7 +318,7 @@ namespace Skyrelay
             }
 
             // Enemy Monarch floating crimson-gold card backs & real-time count badge.
-            bool showEnemyCards = !menuOpen && !Finished && match.Conquest && match.CardsEnabled && SkyrelayBalance.Current.EnemyCardsPerMatch > 0;
+            bool showEnemyCards = !match.HasWarFog && match.EnemyCardsRemaining > 0 && !menuOpen && !Finished && match.Conquest && match.CardsEnabled;
             enemyCardsRoot.gameObject.SetActive(showEnemyCards);
             if (showEnemyCards)
             {
@@ -433,9 +356,37 @@ namespace Skyrelay
                     float scale = t < 0.72f ? 1.15f : Mathf.Lerp(1.15f, 0.35f, (t - 0.72f) / 0.28f);
                     enemyRevealView.Root.transform.localScale = Vector3.one * scale;
                     enemyRevealView.Visual.localRotation = ReadingAngle * Quaternion.Euler(0f, flipAngle, 0f);
-                    enemyRevealView.FrameRenderer.sharedMaterial = cardEnemyTrimMat;
                 }
             }
+        }
+
+        bool HasBridgeRoute()
+        {
+            foreach (var from in match.Towers)
+            {
+                if (from.Owner != 1) continue;
+                foreach (var to in match.Towers)
+                    if (Visible(to.Index) && match.Shortcut(from.Index,to.Index)) return true;
+            }
+            return false;
+        }
+
+        string CardReason(HandState hand)
+        {
+            var k = hand.HeldCardKind;
+            if (Planning && match.Plans.Count >= 4) return "队列已满 · 先撤销";
+            foreach (var order in match.Plans) if (order.card == k) return "这张牌已预排";
+            if (k == CardKind.CloudBridge && !match.IsValidCardTarget(k,1,-1)) return "捷径已经开放";
+            return k switch
+            {
+                CardKind.Rally => "需缺金格或冰封的蓝塔",
+                CardKind.ScoutFlare => "拖到未点亮星探的岛",
+                CardKind.FrostSeal => "需未冰封的可见敌塔",
+                CardKind.Skyfire => "需有兵的可见敌塔或白塔",
+                CardKind.IronWall => "需未开铁壁的蓝塔",
+                CardKind.Conscript => "需有增兵余量的蓝塔",
+                _ => CardCatalog.Get(k).TargetHint+"松开"
+            };
         }
 
         static string Loss(int count) => count > 0 ? $"-{count}" : "无损";
@@ -446,7 +397,12 @@ namespace Skyrelay
             var t = index >= 0 ? match.Towers[index] : null;
             return kind switch
             {
+                CardKind.ScoutFlare => "松开照亮此岛周边12秒",
+                CardKind.CloudBridge when !HasBridgeRoute() => "暂无可用山路 · 拖回留牌",
+                CardKind.CloudBridge => "松开开启我方捷径10秒",
+                CardKind.Rally => "松开解冻己塔 · 立即补满两格",
                 CardKind.Conscript => $"松开增兵 · 预计{t.Units}变{t.Units + match.RecruitGain(t)}人",
+                CardKind.Skyfire when match.HasWarFog => $"松开预计守军{Loss(match.FireLoss(t))} · 波及附近敌军",
                 CardKind.Skyfire => $"松开预计守军{Loss(match.FireLoss(t))} · 附近敌队{Loss(match.FireSplash(t, 1))}",
                 CardKind.FrostSeal => $"松开停产禁派{c.FrostSealDuration:0.##}秒 · 不影响在途兵",
                 CardKind.IronWall => $"松开守{c.IronWallDuration:0.##}秒 · 攻城减伤{c.IronWallDamageReduction:0%} 非零至少1攻",
@@ -457,6 +413,7 @@ namespace Skyrelay
 
         void OnStormDamage(int side, int lost)
         {
+            if (match.HasWarFog && side == 1) return;
             stormHit = (side == 1 ? "敌军" : "受击共") + $"-{lost}";
             stormUntil = match.Time + .95f;
         }
@@ -469,12 +426,19 @@ namespace Skyrelay
                 for (int i = 1; i < match.ForcedMarchUntil.Length; i++)
                 {
                     string side = i == 1 ? "我" : "敌";
-                    if (match.IsForcedMarchActive(i))
+                    if ((i==1 || !match.HasWarFog) && match.IsForcedMarchActive(i))
                         text += $"{side}急行{Mathf.CeilToInt(match.ForcedMarchUntil[i]-match.Time)}s ";
                     if (match.IsThunderstormActive(i))
                         text += $"{side}雷暴{Mathf.CeilToInt(match.ThunderstormUntil[i]-match.Time)}s ";
                 }
                 if (stormUntil > match.Time && match.AnyThunderstormActive()) text += stormHit;
+            }
+            if (!menuOpen && !Finished && Advanced)
+            {
+                if (match.BridgeUntil[1] > match.Time) text += $"云桥{Mathf.CeilToInt(match.BridgeUntil[1]-match.Time)}s ";
+                foreach (var tower in match.Towers)
+                    if (match.ScoutUntil(1,tower.Index) > match.Time) text += $"星探{Mathf.CeilToInt(match.ScoutUntil(1,tower.Index)-match.Time)}s ";
+                text += SkyStatus();
             }
             weather.gameObject.SetActive(text.Length > 0);
             weather.text = text;
@@ -482,7 +446,8 @@ namespace Skyrelay
 
         void OnCardCast(CardCastEvent ev)
         {
-            Vector3 worldPos = boardRoot != null ? boardRoot.TransformPoint(ev.BoardPosition) : transform.position;
+            if (ev.Side != 1 && match.HasWarFog && (ev.TargetTower < 0 || !Visible(ev.TargetTower))) return;
+            Vector3 worldPos = boardRoot != null ? boardRoot.TransformPoint(layout.Project(ev.BoardPosition)) : transform.position;
             effects?.CardEffect(ev.Card, ev.BoardPosition);
             battleAudio?.PlayCardCast(ev.Card, worldPos);
 
@@ -501,6 +466,10 @@ namespace Skyrelay
             var cfg = SkyrelayBalance.Current;
             string result = ev.Card switch
             {
+                CardKind.ScoutFlare => "星探 · 开雾12秒",
+                CardKind.CloudBridge => "云桥 · 捷径开放10秒",
+                CardKind.Rally => "集结 · 解冻并补满金格",
+                CardKind.Skyfire when match.HasWarFog => $"天火 守军{Loss(ev.PrimaryValue)}",
                 CardKind.Conscript => $"征兵+{ev.PrimaryValue}人",
                 CardKind.Skyfire => $"天火 守军{Loss(ev.PrimaryValue)} 在途{Loss(ev.FlightLoss)}",
                 CardKind.FrostSeal => $"冰封{cfg.FrostSealDuration:0.##}秒 · 停产禁派",
@@ -518,11 +487,12 @@ namespace Skyrelay
             }
             else
             {
+                if (match.HasWarFog) return;
                 battleAudio?.PlayEnemyCardReveal(enemyCardsRoot != null ? enemyCardsRoot.position : worldPos);
                 enemyRevealActive = true;
                 enemyRevealKind = ev.Card;
                 enemyRevealStart = clock;
-                enemyRevealEndLocal = ev.BoardPosition;
+                enemyRevealEndLocal = layout.Project(ev.BoardPosition);
                 noticeUntil = clock + 3.0f;
                 Pulse(activeHand ?? rightHand, 0.30f);
             }
@@ -530,8 +500,9 @@ namespace Skyrelay
 
         void OnLightningStrike(Vector3 boardLocalPos, int casterSide)
         {
+            if (!Lit(boardLocalPos)) return;
             effects?.Lightning(boardLocalPos);
-            Vector3 worldPos = flightRoot != null ? flightRoot.TransformPoint(boardLocalPos) : boardRoot.position;
+            Vector3 worldPos = flightRoot != null ? flightRoot.TransformPoint(layout.Project(boardLocalPos)) : boardRoot.position;
             battleAudio?.PlayImpact(worldPos, false, clock);
         }
 
@@ -579,7 +550,7 @@ namespace Skyrelay
             if (cardTargetRing != null) cardTargetRing.gameObject.SetActive(false);
             if (cardGlobalRing != null) cardGlobalRing.gameObject.SetActive(false);
             towerShakeUntil = -10f;
-            if (towerRoot != null) towerRoot.localPosition = Vector3.zero;
+            if (towerRoot != null) towerRoot.localPosition = flightRoot.localPosition = Vector3.zero;
             for (int i = 0; i < MaxCardViews; i++)
                 if (playerCardViews[i] != null) playerCardViews[i].PoseInitialized = false;
             CancelHeldCard(leftHand, false);
@@ -591,7 +562,6 @@ namespace Skyrelay
         {
             for (int i = 0; i < cardExtraMats.Count; i++) RemoveView(cardExtraMats[i]);
             cardExtraMats.Clear();
-            cardAccentMats.Clear();
         }
     }
 }

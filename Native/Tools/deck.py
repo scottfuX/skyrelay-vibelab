@@ -44,7 +44,7 @@ def letters(stream, cache):
     (OUT / "DeckLicences.txt").write_text("Noto Sans SC\n" + sc + "\nNunito\n" + nunito)
     strings = "".join(f.read_text() for f in (ROOT / "Scripts").glob("*.cs"))
     strings += "".join(m["title"] for m in json.loads((OUT / "Voyage.json").read_text())["maps"])
-    chars = sorted(set(re.findall(r"[\u3000-\u9fff\uff00-\uffef]", strings) + list(" 0123456789.,:/-+·?AXShiftxs%")))
+    chars = sorted(set(re.findall(r"[\u3000-\u9fff\uff00-\uffef]", strings) + list(" 0123456789.,:/-+·?AXShiftxs%−")))
     columns = 18
     rows = math.ceil(len(chars) / columns)
     pixels = Image.new("L", (columns*cell, rows*cell))
@@ -105,6 +105,12 @@ def instruments():
                               ("active", teal, ("#adffef", "#37beba")), ("mission", ("#355a74", "#183653"), steel),
                               ("special", ("#217975", "#10465a"), (LIGHT, "#cd9759"))):
         plate(key, 300, 128, colors, edge, 40)
+    for key, wh in (("quiet", (300,128)), ("orderStrip", (980,100))):
+        w,h=wh
+        im = Image.new("RGBA",wh)
+        gradient(im,(4,8,w-4,h-10),29,"#173b52ec","#10293ce3")
+        ImageDraw.Draw(im).rounded_rectangle((4,8,w-4,h-10),29,outline="#b5ded68c",width=2)
+        ART[key]=im
     plate("title", 720, 128, ocean, radius=58)
     d = ImageDraw.Draw(ART["title"])
     d.line((302, 34, 302, 88), "#b69768", width=2)
@@ -160,13 +166,62 @@ def instruments():
 
 
 def symbols():
-    for key in ("map", "return", "pause", "resume", "reset", "next", "group", "target", "difficulty", "rules", "music"):
+    for key, colors in (("seal",("#224b60","#112c44")),("sealLit",("#206961","#154558"))):
+        plate(key,220,144,colors,("#c3d3c7","#61869b"),30)
+    # Nine enamel seals. The white silhouettes stay distinct without colour.
+    for i in range(9):
+        im=Image.new("RGBA",(94,94))
+        d=ImageDraw.Draw(im)
+        bright="#f6efd9"
+        tone=["#72daba","#8ed1ed","#eab976","#faa582","#a2cefc","#deb2e8","#87e5dd","#9cc7ff","#ffdc92"][i]
+        d.ellipse((2,2,92,92),fill="#0d2a42",outline=tone,width=4)
+        if i==0:
+            d.line((29,22,29,72),bright,7)
+            d.polygon([(30,24),(72,24),(62,38),(72,52),(30,52)],tone)
+        elif i==1:
+            for x in (24,47):
+                d.line([(x,24),(x+21,47),(x,70)],bright if x==24 else tone,10)
+        elif i==2:
+            d.polygon([(22,27),(47,18),(72,27),(68,56),(47,77),(26,56)],tone)
+            d.line((47,27,47,65),INK,6)
+        elif i==3:
+            d.polygon([(20,58),(29,31),(37,45),(49,14),(72,52),(66,70),(44,76),(27,69)],tone)
+            d.polygon([(33,63),(48,41),(60,63),(49,76)],bright)
+        elif i==4:
+            for a in range(0,360,60):
+                x,y=math.cos(math.radians(a)),math.sin(math.radians(a))
+                d.line((47,47,47+x*31,47+y*31),tone,6)
+                d.ellipse((42+x*24,42+y*24,52+x*24,52+y*24),bright)
+        elif i==5:
+            d.polygon([(49,17),(27,51),(44,51),(37,79),(70,39),(51,39),(63,17)],tone)
+        elif i==6:
+            star(d,47,47,33,tone)
+            d.ellipse((39,39,55,55),bright)
+            star(d,68,25,9,bright)
+        elif i==7:
+            d.arc((18,33,76,82),180,360,tone,10)
+            for x in (23,71):d.line((x,29,x,66),bright,6)
+            d.line((18,68,76,68),tone,5)
+        else:
+            for x in (25,47,69):
+                d.line((x,67,x,40),bright,6)
+                d.polygon([(x-11,43),(x,21 if x==47 else 29),(x+11,43)],tone)
+        ART["seal"+str(i)]=im
+
+    for key in ("map", "return", "pause", "resume", "reset", "next", "group", "target", "difficulty", "rules", "music", "gather", "near"):
         im = Image.new("RGBA", (96, 96))
         d = ImageDraw.Draw(im)
         if key == "map":
             for x, dy in ((9, -10), (36, 10), (63, -10)):
                 y = 21-dy/2
                 d.polygon([(x, y), (x+22, y+dy), (x+22, y+52+dy), (x, y+52)], LIGHT if x != 36 else GOLD)
+        if key == "near":
+            for y,way in ((14,1),(82,-1)):
+                d.polygon([(18,y),(48,y+way*17),(78,y),(78,y+way*15),(48,y+way*32),(18,y+way*15)],LIGHT)
+        if key == "gather":
+            for from_x in (14,48,82):
+                d.line([(from_x,79),(from_x,57),(48,24)],LIGHT,9)
+            d.polygon([(48,6),(25,34),(71,34)],GOLD)
         if key == "music":
             d.polygon([(26, 22), (78, 10), (78, 28), (26, 40)], GOLD)
             for x,y in [(26,68),(68,58)]:

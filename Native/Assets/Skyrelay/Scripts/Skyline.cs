@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Skyrelay
 {
-    // One fixed mesh at 21–25 m under the tracking-space weather anchor.
+    // A single flock and beacon mesh under the tracking-space weather anchor.
     // Wing hinges and the meteor trail animate in the vertex shader only.
     sealed class Skyline
     {
@@ -21,16 +21,18 @@ namespace Skyrelay
             }
             for (int i=0; i<9; i++)
             {
-                int rank=(i+1)/2;
-                var p=new Vector3(-rank*1.35f,-3.35f+(i%2==0?1:-1)*rank*.57f,22+Mathf.Sin(i)*1.2f);
-                float scale=.82f+.23f*Mathf.Cos(i*3);
+                // Local +X is the beak. Wings hinge about X in the shader.
+                float scale=.84f+.16f*Mathf.Cos(i*3);
+                void Bird(float x,float y,float z,float flex=0)
+                    => Vertex(new Vector3(x,y,z)*scale,0,i,flex*scale,1);
                 for (int side=-1; side<=1; side+=2)
                 {
-                    void Wing(float x,float y,float offset)
-                        => Vertex(p+new Vector3(x*side,y,-x*.28f)*scale,0,i*1.91f,offset*scale,1);
-                    Wing(0,-.065f,0); Wing(.245f,.088f,.12f); Wing(.56f,.014f,.26f);
-                    Wing(0,-.065f,0); Wing(.26f,-.025f,.12f); Wing(.56f,.014f,.26f);
-                    Wing(0,-.065f,0); Wing(.245f,.088f,.12f); Wing(.26f,-.025f,.12f);
+                    Bird(.28f,0,0); Bird(-.26f,-.065f,0); Bird(0,.05f,.075f*side);
+                    Bird(.28f,0,0); Bird(0,.05f,.075f*side); Bird(0,.082f,0);
+                    Bird(-.14f,0,0); Bird(-.38f,.05f,.14f*side); Bird(-.22f,-.05f,0);
+                    Bird(.14f,0,0); Bird(.08f,.14f,.37f*side,.17f); Bird(-.18f,.08f,.3f*side,.13f);
+                    Bird(.14f,0,0); Bird(-.18f,.08f,.3f*side,.13f); Bird(-.18f,0,0);
+                    Bird(.08f,.14f,.37f*side,.17f); Bird(-.27f,.06f,.77f*side,.5f); Bird(-.18f,.08f,.3f*side,.13f);
                 }
             }
             for (int i=0; i<24; i++)
@@ -53,7 +55,7 @@ namespace Skyrelay
             mesh.SetVertices(points);
             mesh.SetUVs(0,motion);
             mesh.SetTriangles(indices,0);
-            mesh.bounds=new Bounds(Vector3.forward*23,new Vector3(90,24,10));
+            mesh.bounds=new Bounds(Vector3.forward*23,new Vector3(90,26,30));
             mesh.UploadMeshData(true);
             Visuals.MeshObject("Swifts and night watch",mesh,parent,Vector3.zero,Vector3.one,material);
         }

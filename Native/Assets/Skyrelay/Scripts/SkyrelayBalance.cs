@@ -19,7 +19,7 @@ namespace Skyrelay
         public float NeutralWindow = 1.8f;
 
         public int MidReserves = 6;
-        public int LateReserves = 7;
+        public int LateReserves = 1;
         public float CounterWeight = 6f;
 
         public int GuardBlock = 3;
@@ -27,9 +27,9 @@ namespace Skyrelay
         public float BeaconProduction = 1.80f;
         public float RivalProductionBase = 0.80f;
 
-        // --- 每局发牌数量 ---
-        public int PlayerCardsPerMatch = 3;         // 玩家每局抽取的不重复手牌数（用完不补）
-        public int EnemyCardsPerMatch = 3;          // 敌王每局抽取的不重复手牌数（教学第 1 关黎明堡自动为 0）
+        // Kept for legacy configuration readers. Campaign cards only come from captures.
+        public int PlayerCardsPerMatch = 0;
+        public int EnemyCardsPerMatch = 0;
 
         // --- 国策 · 军政 3 张 ---
         public int ConscriptUnits = 8;              // 【征兵】为目标己方塔立刻增加的精锐兵力

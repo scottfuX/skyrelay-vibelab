@@ -50,6 +50,9 @@ SubShader {
             half3 c=tex2D(_MainTex,i.uv).rgb;
             if (_Blend>0) c=lerp(c,tex2D(_Midnight,i.uv).rgb,_Blend);
             half3 p=normalize(i.direction);
+            // Keep the lower bowl quiet behind the table. Retain the skyline and weather.
+            half low=1-smoothstep(-.71,-.06,p.y);
+            c=lerp(c,half3(.27,.47,.67),.33*low);
             half sun=saturate(dot(p,half3(.587,-.004,.809)));
             half rays=.5+.5*cos(24*p.x+15*p.y-11*p.z);
             c+=_Weather.x*half3(.45,.245,.062)*pow(sun,12)*(.47+.53*rays*rays);

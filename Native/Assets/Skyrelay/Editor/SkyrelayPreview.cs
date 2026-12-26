@@ -157,6 +157,7 @@ namespace Skyrelay.EditorTools
                 foreach(var item in UnityEngine.Object.FindObjectsByType<InteractiveTarget>())
                 {
                     if(item.Kind!=InteractiveKind.Tower) continue;
+                    if(!battle.VisibleTo(1,item.Index)) continue;
                     var label=item.GetComponentInChildren<BillboardText>();
                     foreach (var origin in origins)
                     {
@@ -175,7 +176,7 @@ namespace Skyrelay.EditorTools
                 {
                     if(source.Owner!=1 || target.Owner==1 || sent) continue;
                     bool accepted=battle.Send(source.Index,target.Index,1);
-                    if(accepted==battle.Path(source.Index,target.Index).blocked) throw new Exception("Route mismatch "+level);
+                    if(accepted!=battle.RouteOpen(1,source.Index,target.Index)) throw new Exception("Route mismatch "+level);
                     sent=accepted;
                 }
                 if(!sent) throw new Exception("No opening "+level);
@@ -186,6 +187,12 @@ namespace Skyrelay.EditorTools
                 if(level==1 && battle.State!=MatchState.Won) throw new Exception("Tutorial failed");
             }
             Debug.Log($"All opening orders and tutorial capture passed; {checkedTargets} camera and seated hand rays");
+            if (Environment.GetEnvironmentVariable("SKYRELAY_TEST_PAW")=="1")
+            {
+                typeof(SkyrelayGame).GetMethod("SetSkin", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(game,new object[]{3,false});
+                Debug.Log("Running interaction suite with tabby paws");
+            }
             VerifyBareHandAndGlyphs(game, camera);
             load.Invoke(game,new object[]{0});
             for (int i = 0; i < 3; i++) Invoke(game, "Update");
@@ -498,6 +505,7 @@ namespace Skyrelay.EditorTools
             var glyphsDict = glyphsField.GetValue(deck);
             var containsKey = glyphsDict.GetType().GetMethod("ContainsKey");
             string[] mustRender = {
+                "猫爪",
                 "巨人裸手  ·  捏住蓝塔划过友塔合围，拖到目标松开派兵",
                 "捏住蓝塔划过友塔合围，拖到目标松开  ·  双手空捏移缩放",
                 "连携 2 塔 24 人  ·  继续划过蓝塔或拖向目标松开",
@@ -614,7 +622,7 @@ namespace Skyrelay.EditorTools
             AssertErgonomicVerticalFraming(new Vector3(0f, 1.15f, 0f), "OriginReset-1.15m");
             Debug.Log("Initial height calibration checks (Seated 1.18m, Standing 1.65m, DeviceOrigin 0m, DelayedInit 0->1.60m, OriginReset 1.15m) PASSED.");
 
-            // 2. Giant Mode TRUE Horizontal XZ Tabletop geometry & reachability check across ALL 23 missions (0..22) and HUD buttons.
+            // 2. Giant Mode TRUE Horizontal XZ Tabletop geometry & reachability check across all missions and HUD buttons.
             Vector3 head = new Vector3(0f, 1.56f, 0f);
             Vector3 leftShoulder = head + new Vector3(-0.16f, -0.17f, 0f);
             Vector3 rightShoulder = head + new Vector3(0.16f, -0.17f, 0f);
@@ -627,9 +635,9 @@ namespace Skyrelay.EditorTools
             {
                 load.Invoke(game, new object[] { lv });
                 refresh.Invoke(game, new object[] { 0f });
-                foreach (var item in UnityEngine.Object.FindObjectsByType<InteractiveTarget>())
+                foreach (var item in board.Find("Towers").GetComponentsInChildren<InteractiveTarget>(true))
                 {
-                    if (item.Kind != InteractiveKind.Tower) continue;
+                    if (item.Kind != InteractiveKind.Tower || !item.name.StartsWith("Tower ")) continue;
                     if (Vector3.Dot(item.transform.up, Vector3.up) < 0.999f)
                         throw new Exception($"Tower {lv}:{item.Index} is not standing vertically upright (up={item.transform.up})");
                     Vector3 p = item.transform.position;
@@ -805,10 +813,13 @@ namespace Skyrelay.EditorTools
             if ((bool)menuField.GetValue(game)) throw new Exception("Direct poke must NOT open 选关 menu!");
             OpenFingerSweepMustNotTrigger(FindButton("pause"), "暂停");
             if ((bool)pausedField.GetValue(game)) throw new Exception("Direct poke must NOT trigger 暂停!");
+            PinchClick(FindButton("pause"));
             OpenFingerSweepMustNotTrigger(FindButton("next"), "下一关");
             if (((MatchModel)modelField.GetValue(game)).Mission != 0) throw new Exception("Direct poke must NOT trigger 下一关!");
             load.Invoke(game, new object[] { 8 });
             refresh.Invoke(game, new object[] { 0f });
+            ((MatchModel)modelField.GetValue(game)).TestSetHands(new[]{CardKind.Conscript},null);
+            refresh.Invoke(game,new object[]{0f});
             var card0Before = Array.Find(UnityEngine.Object.FindObjectsByType<InteractiveTarget>(), t => t.Kind == InteractiveKind.Card && t.Index == 0);
             OpenFingerSweepMustNotTrigger(card0Before, "Card 0");
             if ((bool)rightHandObj.GetType().GetField("CardDragging").GetValue(rightHandObj))
@@ -830,6 +841,7 @@ namespace Skyrelay.EditorTools
             if (!(bool)pausedField.GetValue(game)) throw new Exception("Pinch on 暂停 failed");
             PinchClick(FindButton("pause"));
             if ((bool)pausedField.GetValue(game)) throw new Exception("Pinch on 继续 failed");
+            PinchClick(FindButton("pause"));
             PinchClick(FindButton("reset"));
             if (((MatchModel)modelField.GetValue(game)).Time != 0f) throw new Exception("Pinch on 重开 failed");
 
@@ -980,7 +992,7 @@ namespace Skyrelay.EditorTools
             for (int level = 0; level < MatchModel.MissionCount; level++)
             {
                 var draw = new MatchModel(level);
-                int count = level < 8 ? 0 : 3;
+                int count = 0;
                 foreach (var hand in new[] { draw.PlayerHand, draw.EnemyHand })
                     if (hand.Count != count || new System.Collections.Generic.HashSet<CardKind>(hand).Count != count)
                         throw new Exception($"Invalid opening hand on map {level}");
@@ -1268,13 +1280,6 @@ namespace Skyrelay.EditorTools
                 foreach (Difficulty diff in testDiffs)
                 {
                     var m = new MatchModel(lv, diff, tactical: true);
-                    // Keep screenshot runs reproducible. Random deals are checked separately.
-                    if (m.CardsEnabled)
-                    {
-                        CardKind[] Hand(int offset) => Array.ConvertAll(new[] {0,1,2},
-                            n => CardCatalog.All[(lv + (int)diff + n + offset) % CardCatalog.All.Length]);
-                        m.TestSetHands(Hand(0), Hand(3));
-                    }
                     float nextAction = 0.25f;
                     float nextCard = 4.0f;
                     const float step = 0.25f;

@@ -27,11 +27,13 @@ namespace Skyrelay
                 20 => 6,
                 7 or 19 => -2,
                 8 => 1,
-                9 or 11 => cfg.MidReserves,
+                9 => cfg.MidReserves,
+                11 => 4,
                 12 => -1,
                 13 => 5,
                 16 => cfg.LateReserves,
-                17 => 4,
+                17 => 2,
+                21 => -3,
                 _ => 0
             };
             if (Mission == 14) Towers[2].Owner = 2;
@@ -75,18 +77,18 @@ namespace Skyrelay
             aiTime = 1.8f;
         }
 
-        void ReadEconomy()
+        void ReadEconomy(int side)
         {
             Array.Clear(production, 0, production.Length);
             foreach (var tower in Towers)
-                if (tower.Owner != 0) production[tower.Owner] += tower.Kind == TowerKind.Beacon ? 2 : 1;
+                if (VisibleTo(side,tower.Index) && tower.Owner != 0) production[tower.Owner] += tower.Kind == TowerKind.Beacon ? 2 : 1;
         }
 
         bool Intercepts(int from, int to, int side, DispatchPreview order)
         {
             foreach (var f in Flights)
             {
-                if (f.Side == side || f.Arrived || f.Clash != null) continue;
+                if (f.Side == side || f.Arrived || f.Clash != null || !FlightVisibleTo(side,f) || !VisibleTo(side,f.To)) continue;
                 var destination = Towers[f.To];
                 bool defending = destination.Owner == side;
                 if (defending && f.To == from && f.From == to && f.Progress < .65f) return true;
@@ -116,12 +118,13 @@ namespace Skyrelay
         {
             if (Towers[wave.To].Owner != wave.Side) return;
             for (int side = 2; side < diversion.Length; side++)
-                if ((DifficultyLevel == Difficulty.Admiral || Counterattack(side)) && side != wave.Side && wave.To == diversion[side]) donor[side] = wave.From;
+                if ((DifficultyLevel == Difficulty.Admiral || Counterattack(side)) && side != wave.Side && wave.To == diversion[side] &&
+                    VisibleTo(side,wave.To) && VisibleTo(side,wave.From)) donor[side] = wave.From;
         }
 
         float Priority(TowerState target, int side, DispatchPreview order)
         {
-            float bonus = 0;
+            float bonus = target.Owner != side && RewardAt(target.Index).HasValue && !RewardSpent(target.Index) ? 3 : 0;
             var front = aiFronts[target.Index];
             if (target.Index == Goal.Site)
             {
@@ -132,7 +135,7 @@ namespace Skyrelay
             if (DifficultyLevel == Difficulty.Scout || target.Owner == side) return bonus;
             if (target.Owner == PlayerSide)
             {
-                bool justEmptied = target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f;
+                bool justEmptied = !HasWarFog && target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f;
                 bool vulnerable = target.Dispatches == 0 || justEmptied;
                 if (vulnerable && order.Power + front.OwnAttack > target.Units + front.Support)
                     bonus += DifficultyLevel == Difficulty.Admiral ? 9f : 6.5f;
@@ -169,6 +172,7 @@ namespace Skyrelay
             foreach (var target in Towers)
             {
                 int to = target.Index;
+                if (!VisibleTo(side,to)) continue;
                 var front = aiFronts[to];
                 if (target.Owner == side || front.Friendly > 0 || front.OwnAttack > target.Units) continue;
                 int force = 0;
@@ -181,7 +185,7 @@ namespace Skyrelay
                     {
                         int i = a.Index;
                         int minUnits = DifficultyLevel == Difficulty.Scout ? 7 : 6;
-                        if ((force & (1 << i)) != 0 || !CanDispatch(i, side) || a.Units < minUnits || Path(i, to).blocked) continue;
+                        if ((force & (1 << i)) != 0 || !CanDispatch(i, side) || a.Units < minUnits || !RouteOpen(side,i,to)) continue;
                         if (aiFronts[i].Attack + aiFronts[i].Incoming > a.Units - a.Units / 2) continue;
                         if (!Preview(i, to, out var wave) || wave.Duration > front.Deadline) continue;
                         float rating = wave.Power - wave.Duration;
@@ -201,7 +205,7 @@ namespace Skyrelay
                         float until = Mathf.Min(front.Deadline, earliest + window);
                         // The player-side benchmark retains its original growth heuristic.
                         float rate = target.Kind == TowerKind.Beacon ? Rules.BeaconProduction : 1f;
-                        if (side != PlayerSide) rate *= Rules.ProductionRate;
+                        if (side != PlayerSide) rate = Production(target);
                         int growth = Mathf.FloorToInt(until * rate);
                         defenders += Mathf.Clamp(target.MaxUnits - target.Units, 0, growth);
                     }
@@ -212,7 +216,7 @@ namespace Skyrelay
                     if (target.Owner != 0) score += 4;
                     if (target.Owner == PlayerSide && DifficultyLevel != Difficulty.Scout &&
                         (target.Dispatches == 0 || target.Kind == TowerKind.Beacon ||
-                         (target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f)))
+                         (!HasWarFog && target.LastPlayerDispatchTime >= 0f && Time - target.LastPlayerDispatchTime <= 4.5f)))
                         score += DifficultyLevel == Difficulty.Admiral ? 6.5f : 4.5f;
                     if (score > best)
                     {
@@ -238,6 +242,7 @@ namespace Skyrelay
                     aiFronts[a.Index].Incoming + aiFronts[a.Index].Attack > 0) continue;
                 foreach (var b in Towers)
                 {
+                    if (!VisibleTo(side,b.Index)) continue;
                     var front = aiFronts[b.Index];
                     if (b.Index == destination || b.Owner == side || front.Friendly > 0 || front.OwnAttack > 0) continue;
                     if (!Preview(a.Index, b.Index, out var wave)) continue;

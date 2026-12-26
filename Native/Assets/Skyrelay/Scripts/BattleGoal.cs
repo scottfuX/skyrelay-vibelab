@@ -18,9 +18,9 @@ namespace Skyrelay
         public static Objective For(int mission) => mission switch
         {
             8 => Objective.Hold,
-            12 or 22 => Objective.Control,
+            12 or 22 or 24 or 28 => Objective.Control,
             15 => Objective.Relief,
-            19 => Objective.Capture,
+            19 or 26 => Objective.Capture,
             _ => Objective.Conquer
         };
 
@@ -54,6 +54,7 @@ namespace Skyrelay
                     Site = 2;
                     Seconds = 45;
                     match.Towers[6].Units = 36;
+                    match.Towers[0].Units = 22; // Reserve for four relief waves at the slower production rate.
                     break;
                 case Objective.Capture:
                     Site = 6;
